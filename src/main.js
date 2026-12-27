@@ -3,6 +3,7 @@ import './style.css';
 import { startRound, doAction, tick, requestHint } from './scene/fakeLogic.js';
 import { createWorkbench } from './scene/workbench.js';
 import { createHud } from './ui/hud.js';
+import { announceTransition, isVoiceEnabled, setVoiceEnabled } from './scene/voice.js';
 import { getMasteredSteps } from './ui/assessment.js';
 
 const canvas = document.getElementById('scene-canvas');
@@ -10,10 +11,14 @@ const hudRoot = document.getElementById('hud');
 
 let workbench;
 let hud;
+let lastSyncedView = null;
 
-function sync(view) {
+function sync(view, { speak = true } = {}) {
+  const prev = lastSyncedView;
+  lastSyncedView = view;
   workbench.applyView(view);
   hud.render(view);
+  if (speak) announceTransition(prev, view);
 }
 
 function handleAction(action, objectKey = null) {
@@ -36,6 +41,7 @@ hud = createHud(hudRoot, {
   onStartRound: handleStartRound,
   onRequestHint: handleRequestHint,
   onCameraPreset: (preset) => workbench.setCameraPreset(preset),
+  onToggleVoice: () => setVoiceEnabled(!isVoiceEnabled()),
 });
 
 workbench = createWorkbench(canvas, hud.getXrMount(), {
@@ -51,9 +57,9 @@ setInterval(() => {
   if (view.mode === 'practice' && view.hintLevel === 1 && view.expectedAction) {
     const mastered = getMasteredSteps();
     if (mastered[view.expectedAction]) {
-      sync({ ...view, hintLevel: 0, hintTarget: null });
+      sync({ ...view, hintLevel: 0, hintTarget: null }, { speak: false });
       return;
     }
   }
-  sync(view);
+  sync(view, { speak: view.hintLevel > (lastSyncedView?.hintLevel || 0) });
 }, 1000);

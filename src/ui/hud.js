@@ -11,7 +11,7 @@ const ACTION_BUTTONS = [
   { action: ACTIONS.TEST_WORK_POINT, label: '5. Test Work Point', key: 'work_point' },
 ];
 
-export function createHud(root, { onAction, onStartRound, onRequestHint, onCameraPreset }) {
+export function createHud(root, { onAction, onStartRound, onRequestHint, onCameraPreset, onToggleVoice }) {
   let activeMode = 'practice';
   let activeTrap = 'charger';
   let lastView = null;
@@ -46,6 +46,7 @@ export function createHud(root, { onAction, onStartRound, onRequestHint, onCamer
         <span id="support-pill" class="stat support-pill">Assists: 0/3</span>
         <span class="stat" id="timer-stat">0s</span>
         <span class="stat" id="wrong-stat">Mistakes: 0</span>
+        <button type="button" id="voice-btn" class="ghost">Voice: ON</button>
         <button type="button" id="reset-btn" class="ghost">Reset</button>
         <div id="xr-mount"></div>
       </div>
@@ -110,6 +111,7 @@ export function createHud(root, { onAction, onStartRound, onRequestHint, onCamer
   const povBtns = root.querySelectorAll('[data-pov]');
   const trapSelect = root.querySelector('#trap-select');
   const supportPill = root.querySelector('#support-pill');
+  const voiceBtn = root.querySelector('#voice-btn');
   const timerStat = root.querySelector('#timer-stat');
   const wrongStat = root.querySelector('#wrong-stat');
   const tooltip = root.querySelector('#hover-tooltip');
@@ -179,6 +181,10 @@ export function createHud(root, { onAction, onStartRound, onRequestHint, onCamer
 
   drawerToggle.addEventListener('click', () => actionsDrawer.classList.toggle('hidden'));
   hintPullBtn.addEventListener('click', () => onRequestHint());
+  voiceBtn.addEventListener('click', () => {
+    const next = onToggleVoice ? onToggleVoice() : false;
+    voiceBtn.textContent = next ? 'Voice: ON' : 'Voice: OFF';
+  });
   root.querySelector('#reset-btn').addEventListener('click', () => onStartRound(activeMode, activeTrap));
   root.querySelector('#retry-btn').addEventListener('click', () => onStartRound(activeMode, activeTrap));
   declareBtn.addEventListener('click', () => {

@@ -47,6 +47,32 @@ function makeLabelSprite(text) {
   return sprite;
 }
 
+function makeBadgeSprite(symbol, bg, border) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 96;
+  canvas.height = 96;
+  const ctx = canvas.getContext('2d');
+  ctx.beginPath();
+  ctx.arc(48, 48, 38, 0, Math.PI * 2);
+  ctx.fillStyle = bg;
+  ctx.fill();
+  ctx.lineWidth = 6;
+  ctx.strokeStyle = border;
+  ctx.stroke();
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 46px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(symbol, 48, 50);
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, depthTest: false }));
+  sprite.scale.set(0.14, 0.14, 1);
+  sprite.renderOrder = 14;
+  return sprite;
+}
+
 function makeDecalTexture(title, subtitle, bg, accent) {
   const canvas = document.createElement('canvas');
   canvas.width = 256;
@@ -571,6 +597,29 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
   worldGroup.add(sparkLight);
   let sparkLife = 0;
 
+  // AutoVRse-style floating checkmarks, error cross, and hazard contour ring
+  const checkBadges = {};
+  for (const key of ['switch', 'charger_connector', 'battery_connector', 'lock', 'known_source', 'work_point']) {
+    const b = makeBadgeSprite('✓', '#16a34a', '#bbf7d0');
+    b.visible = false;
+    worldGroup.add(b);
+    checkBadges[key] = b;
+  }
+  const errorBadge = makeBadgeSprite('✕', '#dc2626', '#fecaca');
+  errorBadge.visible = false;
+  worldGroup.add(errorBadge);
+  let errorBadgeLife = 0;
+  let lastActionKey = null;
+
+  const hazardContour = new THREE.Mesh(
+    new THREE.RingGeometry(0.28, 0.36, 40),
+    new THREE.MeshBasicMaterial({ color: '#ef4444', side: THREE.DoubleSide, transparent: true, opacity: 0.72 })
+  );
+  hazardContour.rotation.x = -Math.PI / 2;
+  hazardContour.position.set(0.84, 0.858, -0.02);
+  hazardContour.visible = false;
+  worldGroup.add(hazardContour);
+
   // Spatial 3D board for XR mode
   const spatialBoard = makeSpatialBoard();
   spatialBoard.mesh.position.set(0, 1.52, -0.62);
@@ -672,6 +721,7 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
   }
 
   function dispatchWithEffects(action) {
+    lastActionKey = hoveredKey;
     if (action === ACTIONS.SWITCH_OFF || action === ACTIONS.UNPLUG_BATTERY || action === ACTIONS.UNPLUG_CHARGER) {
       playClick();
     } else if (action === ACTIONS.FIT_LOCK || action === ACTIONS.CHECK_LOCK) {
@@ -741,6 +791,11 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
     if (prevView && view !== prevView) {
       if (view.done && view.verdict === 'NOT_SAFE') {
         triggerHazardFlash();
+      } else if (view.wrongActions > prevView.wrongActions && lastActionKey && anchors[lastActionKey]) {
+        const errPos = anchors[lastActionKey];
+        errorBadge.position.set(errPos.x, errPos.y + 0.32, errPos.z);
+        errorBadge.visible = true;
+        errorBadgeLife = 1.4;
       } else if (
         (view.testedWork && !prevView.testedWork && view.voltage > 0) ||
         (view.voltage !== null && view.voltage !== prevView.voltage && view.testedWork)
@@ -755,6 +810,22 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
     }
     prevView = view;
     currentView = view;
+
+    // Update AutoVRse floating checkmarks & hazard contour
+    const doneMap = {
+      switch: view.switchOff,
+      charger_connector: view.trap === 'charger' && !view.chargerConnected,
+      battery_connector: view.batteryUnplugged,
+      lock: view.lockClosed,
+      known_source: view.provenAfter,
+      work_point: view.testedWork && view.voltage === 0,
+    };
+    for (const [key, badge] of Object.entries(checkBadges)) {
+      const pos = anchors[key];
+      badge.visible = Boolean(doneMap[key] && pos);
+      if (badge.visible) badge.position.set(pos.x + 0.14, pos.y + 0.24, pos.z);
+    }
+    hazardContour.visible = Boolean((view.testedWork && view.voltage > 0) || (view.done && view.verdict === 'NOT_SAFE'));
 
     drawMeterScreen(meterScreen, view.meterReading);
     drawSpatialBoard(spatialBoard, view);
@@ -852,6 +923,15 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
       hoverRing.position.set(hoverPos.x, 0.858, hoverPos.z);
     } else {
       hoverRing.visible = false;
+    }
+
+    if (errorBadgeLife > 0) {
+      errorBadgeLife = Math.max(0, errorBadgeLife - dt);
+      errorBadge.visible = errorBadgeLife > 0;
+    }
+    if (hazardContour.visible) {
+      const s = 1 + 0.1 * Math.sin(t * 7);
+      hazardContour.scale.set(s, s, 1);
     }
 
     // Smooth camera preset tween

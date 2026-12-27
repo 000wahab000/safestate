@@ -1,0 +1,36 @@
+import { describe, it, expect } from 'vitest';
+import { ACTIONS } from '../src/scene/actions.js';
+import { startRound, doAction } from '../src/scene/fakeLogic.js';
+import { buildVoiceLine, setVoiceEnabled, isVoiceEnabled } from '../src/scene/voice.js';
+
+describe('Voice coach cues', () => {
+  it('generates round start, live-trap warning, and verdict lines', () => {
+    const start = startRound('practice', 'charger');
+    expect(buildVoiceLine(null, start)).toMatch(/Welcome to SafeState/i);
+
+    const afterSwitch = doAction(ACTIONS.SWITCH_OFF);
+    expect(buildVoiceLine(start, afterSwitch)).toMatch(/Key switch off/i);
+
+    const wrongPlug = doAction(ACTIONS.TEST_WORK_POINT);
+    expect(buildVoiceLine(afterSwitch, wrongPlug)).toMatch(/Not quite/i);
+
+    // Trigger live work point with charger still connected
+    const v1 = startRound('test', 'charger');
+    doAction(ACTIONS.SWITCH_OFF);
+    doAction(ACTIONS.UNPLUG_BATTERY);
+    doAction(ACTIONS.FIT_LOCK);
+    doAction(ACTIONS.CHECK_LOCK);
+    const beforeWork = doAction(ACTIONS.CHECK_KNOWN_SOURCE);
+    const liveWork = doAction(ACTIONS.TEST_WORK_POINT);
+    expect(buildVoiceLine(beforeWork, liveWork)).toMatch(/54 volts/i);
+
+    const failVerdict = doAction(ACTIONS.DECLARE_SAFE);
+    expect(buildVoiceLine(liveWork, failVerdict)).toMatch(/Danger! Not safe/i);
+  });
+
+  it('toggles voice enabled cleanly without browser speechSynthesis', () => {
+    expect(setVoiceEnabled(false)).toBe(false);
+    expect(isVoiceEnabled()).toBe(false);
+    expect(setVoiceEnabled(true)).toBe(true);
+  });
+});
