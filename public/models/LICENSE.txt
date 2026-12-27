@@ -1,0 +1,14 @@
+ola-s1.glb
+Source mesh: OLA Electric Scooter (Blue Color) by neshallads
+https://sketchfab.com/3d-models/ola-electric-scooter-blue-color-066a6003d4294cedb26b0722eaf27d01
+License: Creative Commons Attribution 4.0 (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+Packed web mesh redistributed by gourav221b/bike-kolkata
+https://github.com/gourav221b/bike-kolkata
+SafeState uses this as the hangar training scooter. Training connectors, meter targets, and LOTO parts are original scene geometry.
+This project is not affiliated with Ola Electric.
+
+commuter-scooter.glb
+Source: https://mint.gg/free-3d-models/modern-commuter-scooter
+License: CC0 1.0 Universal
+Unused fallback asset kept on disk.

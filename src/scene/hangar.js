@@ -9,7 +9,7 @@ function makeBayFloorTexture(anisotropy = 4) {
   canvas.height = size;
   const ctx = canvas.getContext('2d');
 
-  ctx.fillStyle = '#222d3d';
+  ctx.fillStyle = '#2a3038';
   ctx.fillRect(0, 0, size, size);
 
   // Subtle concrete tile seams
@@ -232,7 +232,7 @@ export function buildHangarAndLift({
   ramp.position.set(1.22, 0.26, -0.22);
   ramp.rotation.z = -0.82;
   const liftText = new Text();
-  liftText.text = 'OLA S1 BAY · 1359 MM WB · RAPIER 3D GRAVITY';
+  liftText.text = 'OLA S1 BAY  ·  1359 MM WHEELBASE';
   liftText.fontSize = 0.042;
   liftText.color = '#94a3b8';
   liftText.anchorX = 'center';
