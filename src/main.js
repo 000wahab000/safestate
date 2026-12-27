@@ -42,6 +42,9 @@ hud = createHud(hudRoot, {
   onRequestHint: handleRequestHint,
   onCameraPreset: (preset) => workbench.setCameraPreset(preset),
   onToggleVoice: () => setVoiceEnabled(!isVoiceEnabled()),
+  onToggleBlueprint: (enabled) => workbench.setBlueprintMode(enabled),
+  onSelectVariant: (variant) => workbench.setScooterVariant(variant),
+  onFocusPart: (key) => workbench.focusComponent(key),
 });
 
 workbench = createWorkbench(canvas, hud.getXrMount(), {

@@ -276,7 +276,7 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
   worldGroup.add(bayGroup);
   scene.add(worldGroup);
 
-  const { scooter, deckY, baseZ, alloyMat, darkTrimMat } = buildOlaScooter({
+  const { scooter, deckY, baseZ, alloyMat, darkTrimMat, setBlueprintMode, setVariant } = buildOlaScooter({
     anisotropy: maxAnisotropy,
     brushedRoughness,
   });
@@ -963,9 +963,23 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
     }
   });
 
+  function focusComponent(key) {
+    const target = anchors[key];
+    if (!target || renderer.xr.isPresenting) return;
+    hoveredKey = key;
+    camTween = {
+      pos: new THREE.Vector3(target.x + 0.52, target.y + 0.44, target.z + 1.02),
+      target: target.clone(),
+      alpha: 0,
+    };
+  }
+
   return {
     applyView,
     setCameraPreset,
+    setBlueprintMode,
+    setScooterVariant: setVariant,
+    focusComponent,
     triggerHazardFlash,
     getControllers: () => xrControllers,
     dispose() {

@@ -1,4 +1,5 @@
 import { ACTIONS } from '../scene/actions.js';
+import { OLA_MODELS, OLA_S1_BLUEPRINT, OLA_SERVICE_FAULTS } from '../scene/olaModels.js';
 import { classifyFailure, computeVRTSS, getMasteredSteps, saveAttempt, updateMastery } from './assessment.js';
 
 const ACTION_BUTTONS = [
@@ -11,9 +12,23 @@ const ACTION_BUTTONS = [
   { action: ACTIONS.TEST_WORK_POINT, label: '5. Test Work Point', key: 'work_point' },
 ];
 
-export function createHud(root, { onAction, onStartRound, onRequestHint, onCameraPreset, onToggleVoice }) {
+export function createHud(
+  root,
+  {
+    onAction,
+    onStartRound,
+    onRequestHint,
+    onCameraPreset,
+    onToggleVoice,
+    onToggleBlueprint,
+    onSelectVariant,
+    onFocusPart,
+  }
+) {
   let activeMode = 'practice';
   let activeTrap = 'charger';
+  let blueprintActive = false;
+  let activeModelId = OLA_MODELS[0].id;
   let lastView = null;
   let lastDwellKey = null;
   let lastClickedKey = null;
@@ -46,11 +61,37 @@ export function createHud(root, { onAction, onStartRound, onRequestHint, onCamer
         <span id="support-pill" class="stat support-pill">Assists: 0/3</span>
         <span class="stat" id="timer-stat">0s</span>
         <span class="stat" id="wrong-stat">Mistakes: 0</span>
+        <button type="button" id="blueprint-btn" class="ghost">Blueprint</button>
+        <button type="button" id="specs-btn" class="ghost">Ola Models &amp; Faults</button>
         <button type="button" id="voice-btn" class="ghost">Voice: ON</button>
         <button type="button" id="reset-btn" class="ghost">Reset</button>
         <div id="xr-mount"></div>
       </div>
     </header>
+
+    <aside id="ola-drawer" class="ola-drawer hidden" aria-label="Ola EV Blueprint and Fault Bay">
+      <div class="ola-head">
+        <strong>Ola EV Blueprint &amp; Service Faults</strong>
+        <button type="button" id="ola-close" class="ghost">Close</button>
+      </div>
+      <div class="modal-tabs ola-tabs">
+        <button type="button" data-olatab="models" class="active">Models &amp; Blueprint</button>
+        <button type="button" data-olatab="faults">Service Faults (${OLA_SERVICE_FAULTS.length})</button>
+      </div>
+      <div id="ola-pane-models" class="ola-pane">
+        <div class="bp-grid">
+          <div><span>L x W x H</span><strong>${OLA_S1_BLUEPRINT.lengthMm} x ${OLA_S1_BLUEPRINT.widthMm} x ${OLA_S1_BLUEPRINT.heightMm} mm</strong></div>
+          <div><span>Wheelbase</span><strong>${OLA_S1_BLUEPRINT.wheelbaseMm} mm</strong></div>
+          <div><span>Clearance / Seat</span><strong>${OLA_S1_BLUEPRINT.groundClearanceMm} / ${OLA_S1_BLUEPRINT.seatHeightMm} mm</strong></div>
+          <div><span>Architecture</span><strong>Banana Pack + 12V DC-DC</strong></div>
+        </div>
+        <div id="ola-model-list" class="ola-list"></div>
+      </div>
+      <div id="ola-pane-faults" class="ola-pane hidden">
+        <p class="ola-note">Verified non-overheating manufacturing &amp; service faults (click any fault to inspect in 3D):</p>
+        <div id="ola-fault-list" class="ola-list"></div>
+      </div>
+    </aside>
 
     <div id="hover-tooltip" class="tooltip hidden"></div>
 
@@ -111,6 +152,14 @@ export function createHud(root, { onAction, onStartRound, onRequestHint, onCamer
   const povBtns = root.querySelectorAll('[data-pov]');
   const trapSelect = root.querySelector('#trap-select');
   const supportPill = root.querySelector('#support-pill');
+  const blueprintBtn = root.querySelector('#blueprint-btn');
+  const specsBtn = root.querySelector('#specs-btn');
+  const olaDrawer = root.querySelector('#ola-drawer');
+  const olaModelList = root.querySelector('#ola-model-list');
+  const olaFaultList = root.querySelector('#ola-fault-list');
+  const olaTabs = root.querySelectorAll('[data-olatab]');
+  const olaPaneModels = root.querySelector('#ola-pane-models');
+  const olaPaneFaults = root.querySelector('#ola-pane-faults');
   const voiceBtn = root.querySelector('#voice-btn');
   const timerStat = root.querySelector('#timer-stat');
   const wrongStat = root.querySelector('#wrong-stat');
@@ -176,6 +225,67 @@ export function createHud(root, { onAction, onStartRound, onRequestHint, onCamer
       tabBtns.forEach((b) => b.classList.toggle('active', b === btn));
       tabVerdict.classList.toggle('hidden', target !== 'verdict');
       tabInstructor.classList.toggle('hidden', target !== 'instructor');
+    });
+  });
+
+  function renderOlaCatalog() {
+    olaModelList.innerHTML = OLA_MODELS.map((m) => {
+      const active = m.id === activeModelId ? 'selected' : '';
+      const onSale = m.status === 'On Sale';
+      return `
+        <button type="button" class="ola-card ${active}" data-model-id="${m.id}" data-variant="${m.variant3d}">
+          <div class="ola-card-top">
+            <strong>${m.name}</strong>
+            <span class="status-pill ${onSale ? 'live' : 'retired'}">${m.status}</span>
+          </div>
+          <div class="ola-spec">${m.category} | ${m.topSpeedKmh} | ${m.transmission}</div>
+          <div class="ola-spec">${m.battery}</div>
+          <div class="ola-sub">${m.motor} | Fork: ${m.frontFork}</div>
+        </button>`;
+    }).join('');
+    olaModelList.querySelectorAll('[data-model-id]').forEach((card) => {
+      card.addEventListener('click', () => {
+        activeModelId = card.dataset.modelId;
+        onSelectVariant?.(card.dataset.variant);
+        renderOlaCatalog();
+      });
+    });
+
+    olaFaultList.innerHTML = OLA_SERVICE_FAULTS.map(
+      (f) => `
+      <button type="button" class="ola-card" data-fault-key="${f.componentKey}">
+        <div class="ola-card-top">
+          <strong>${f.title}</strong>
+          <span class="status-pill warn">Target: ${f.componentKey}</span>
+        </div>
+        <div class="ola-spec"><b>Symptom:</b> ${f.symptom}</div>
+        <div class="ola-spec"><b>Root cause:</b> ${f.manufacturingRootCause}</div>
+        <div class="ola-sub"><b>Service hazard:</b> ${f.serviceHazard}</div>
+        <div class="ola-mitigation"><b>SafeState LOTO:</b> ${f.safestateMitigation}</div>
+      </button>`
+    ).join('');
+    olaFaultList.querySelectorAll('[data-fault-key]').forEach((card) => {
+      card.addEventListener('click', () => {
+        onFocusPart?.(card.dataset.faultKey);
+      });
+    });
+  }
+  renderOlaCatalog();
+
+  blueprintBtn.addEventListener('click', () => {
+    blueprintActive = !blueprintActive;
+    blueprintBtn.classList.toggle('active-toggle', blueprintActive);
+    blueprintBtn.textContent = blueprintActive ? 'Blueprint: ON' : 'Blueprint';
+    onToggleBlueprint?.(blueprintActive);
+  });
+  specsBtn.addEventListener('click', () => olaDrawer.classList.toggle('hidden'));
+  root.querySelector('#ola-close').addEventListener('click', () => olaDrawer.classList.add('hidden'));
+  olaTabs.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const t = btn.dataset.olatab;
+      olaTabs.forEach((b) => b.classList.toggle('active', b === btn));
+      olaPaneModels.classList.toggle('hidden', t !== 'models');
+      olaPaneFaults.classList.toggle('hidden', t !== 'faults');
     });
   });
 
