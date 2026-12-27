@@ -1,38 +1,58 @@
-# SafeState Phases & Team Integration Guide
+# SafeState — 4-Person Work Division, Phases, & Research Gaps
 
-Aligned with `SafeState_Session_Workbook.pdf`, `SafeState_Build_Plan.pdf`, and Realms 2.0 **IND-03** (*Adaptive XR-Based Workforce Training and Competency Assessment System*).
-
----
-
-## Phase Overview
-
-| Session | Person A (`src/logic`, `tests`, branch `logic`) | Person B (`src/scene`, `src/ui`, branch `scene`) | Sync Check at End of Session |
-|---|---|---|---|
-| **S0 (45m)** | Clone repo, `npm install`, agree action & object names | Create repo, scaffold Vite + Three.js + Vitest, push `main` | Both run `npm run dev` and see workbench |
-| **S1** | `src/logic/state.js`: `startRound(mode, trap)` & `doAction(name)` | `src/scene/workbench.js`: EV scooter bay, routed cables, 8 labeled objects, multi-POV camera | Names & actions match `src/scene/actions.js` |
-| **S2** | `src/logic/rules.js` + 4 Vitest tests (`SAFE` / `NOT_SAFE` + `DECLARE_SAFE` reasons) | `src/scene/fakeLogic.js`, raycaster picking, animated probes, spark consequences | A's tests pass; B's 3D clicks trigger animations |
-| **S3** | `faulty_meter` & `open_lock` traps + `hints.js` (`8s/14s/20s`, Test=no hints) | Diegetic HUD, Push+Pull scaffolding, VRTSS Competency Report, swap `fakeLogic.js` -> `src/logic` | Full round works end-to-end with real logic |
-| **S4** | `report.js` (`log`, `verdict`, `grade`, `reasons`, JSON download) + bug hunt | Set `base: '/safestate/'`, deploy via `.github/workflows/deploy.yml`, send screenshots to C & D | Live GitHub Pages demo works in fresh browser |
-| **S5** | 5 clean retry/reset passes with external tester; freeze logic | Record **90s charger-trap backup video** first; add WebXR `immersive-ar` on separate branch | Frozen desktop + backup video (+ Quest test if available) |
-| **S6** | Verify PPT claims match real demo; pass architecture/rules to C & D | Final readability check, screenshots + video link to D, freeze public release | Submitted before deadline |
+Aligned with `SafeState_Session_Workbook.pdf`, `SafeState_Build_Plan.pdf`, and **Realms 2.0 IND-03** (*Adaptive XR-Based Workforce Training and Competency Assessment System*).
 
 ---
 
-## Exact Connection Steps for Person A (Session 3)
+## 1. Why SafeState Beats Existing Solutions (Zero-Cost & Clear Gaps)
 
-1. **Pull latest `main`** (which contains `AGENTS.md`, `src/scene/`, `src/ui/`, and `src/scene/actions.js`).
-2. **Create your branch:** `git checkout -b logic`.
-3. **Import `ACTIONS`** directly from `../scene/actions.js` so action strings can never drift.
-4. **Build `src/logic/index.js`** exporting `startRound`, `doAction`, `tick`, and optionally `requestHint`, returning the `view` object defined in `AGENTS.md`.
-   - **Important for `open_lock` trap:** When `lockFitted === true` and `trap === 'open_lock'`, `lockClosed` starts `false` until `CHECK_LOCK` explicitly catches/latches it (or a coworker event re-opens/reconnects before testing—reflect that via `batteryUnplugged: false` and `lockClosed: false` in `view` so the 3D scene immediately shows the plug pushed back in!).
-   - **Important for `faulty_meter` trap:** `CHECK_KNOWN_SOURCE` returns `0.0 V` (or wrong voltage) so a careful trainee notices the meter is dead before trusting `TEST_WORK_POINT`.
-   - **Important for VRTSS Competency Report:** Always populate `report.log` with `{ time, action, ok, expectedAction, message }`. Person B's `src/ui/assessment.js` automatically calculates the Li et al. (2025) VRTSS score and 4 competency bars from `report.log`.
-5. **Swap the 1 import line in `src/main.js`:**
+| Dimension | Existing Enterprise XR (`AutoVRse`, `Pixaera`, `Immersive Factory`) | **SafeState (Our Solution)** |
+|---|---|---|
+| **Cost & Hardware** | ₹50k–₹70k/headset + ₹3L–₹3.8L/yr license or ₹6L–₹45L/custom module; heavy hygiene/sweat & connectivity friction in Indian workshops | **₹0 software/hardware cost:** runs smoothly in any laptop browser via Three.js + WebXR (`immersive-ar` ready for Quest 3 when available), hosted free on GitHub Pages |
+| **Domain Focus** | Generic factory/fire/oil-gas safety SOPs | **India's EV two-wheeler repair gap:** isolates 54V scooter battery + catches real hidden workshop hazards (`Charger back-feed`, `Faulty meter`, `Open lock`) |
+| **Adaptivity** | Static linear checklists or whole-part green/red highlights (hurts real part recognition per Verstraete et al. 2025) | **Non-tinting Push + Pull scaffolding** (outline ring + spotlight + directional arrow + Web Speech voice coach), `Object/Target/Action Failure` diagnosis, and cross-round hint fading |
+| **Assessment** | Basic pass/fail or enterprise-locked LMS dashboards | **Transparent VRTSS score** (Li et al. 2025), 4 competency bars (`Isolation`, `LOTO`, `Live-Dead-Live`, `Hazard Catch`), pre/post session delta, and open JSON export |
+
+---
+
+## 2. Work Division Across All 4 People
+
+### Person A — Simulation Logic & Safety Rules (`src/logic/`, `tests/`, branch `logic`)
+**Owns:** Pure JavaScript state machine, safety rules, traps, timed hints, and tests (no 3D/DOM code).
+- **S1:** `src/logic/state.js` — `startRound(mode, trap)` & `doAction(name)` tracking switch, battery plug, charger, lock, and meter state.
+- **S2:** `src/logic/rules.js` + Vitest tests — work-point voltage calculation, `SAFE` / `NOT_SAFE` verdict, plain-English `DECLARE_SAFE` reasons.
+- **S3:** `src/logic/hints.js` + traps — implement all 3 traps (`charger`, `faulty_meter`, `open_lock`, plus `random`), `tick(seconds)` 8s/14s/20s Practice hints, `requestHint()` pull support, zero hints in Test mode; swap 1 import line in `src/main.js`.
+- **S4–S6:** `src/logic/report.js` (`report.log` with `{ time, action, ok, expectedAction, message }`), 5 clean retry/reset passes, freeze logic, pass exact rules/traps to C & D.
+
+### Person B — 3D Workbench, Audio/Voice, HUD, & Hosting (`src/scene/`, `src/ui/`, branch `scene`)
+**Owns:** Everything visual, interactive, and deployable (never decides safety verdicts).
+- **S0–S2:** Vite + Three.js + Vitest scaffold, butcher-block EV service bench + scooter frame + routed cables + `RoundedBoxGeometry` hardware + `RoomEnvironment` PBR + `N8AO` + `fakeLogic.js` + raycaster picking + animated probes + spark consequences.
+- **S3:** Low-clutter diegetic HUD, Push+Pull hint UI, Web Speech **Voice Coach**, multi-POV camera presets, **Instructor Competency Report (VRTSS)**, `AGENTS.md` + `docs/PHASES.md`.
+- **S4:** `base: '/safestate/'` + GitHub Actions Pages workflow (`.github/workflows/deploy.yml`).
+- **S5–S6:** Record **90s charger-trap backup video** first, test WebXR `immersive-ar` in Immersive Web Emulator / Quest if available, deliver final screenshots + live link to C & D.
+
+### Person C — Problem Research, Domain Validation, & Content (`PPT Slides 1–4`)
+**Owns:** Why this matters & who benefits (`trainees`, `technicians`, `instructors`).
+- **S1–S2:** Gather India EV two-wheeler service-gap sources (AIAWA, ITI EV mechanic curriculum, ASDC/SIDH), OSHA/EV electrical injury stats, and competitor gap table (`AutoVRse`, `Pixaera`, `Immersive Factory`, `NextWorld XR`).
+- **S3–S4:** Validate our 6-step LOTO + Live-Dead-Live procedure with at least 1 EV mechanic or ITI instructor (quote/feedback for slides!), run 3–5 informal volunteer trials using the live GitHub Pages link, and collect `Download JSON` reports.
+- **S5–S6:** Draft **Slides 1–4** (Title/Pitch, Problem, Target Users, Competitor Gaps & USP) and verify all claims against the actual demo.
+
+### Person D — Solution Slides, Architecture Diagrams, & Submission (`PPT Slides 5–8`, `Video`)
+**Owns:** Visual storytelling, diagrams, demo packaging, and timely portal submission.
+- **S1–S2:** Create clean architecture & adaptive flow diagrams (`draw.io` / slides) showing `Click/XR -> Logic -> View -> VRTSS Report` and Verstraete non-tinting Push+Pull adaptation.
+- **S3–S4:** Collect screenshots from Person B (`Workbench`, `Charger Trap 54V Spark`, `NOT SAFE Verdict`, `VRTSS Instructor Report`) and draft **Slides 5–8** (How It Works, Demo Screenshots, Architecture/Stack/Data, Feasibility/Limits/Next Steps).
+- **S5–S6:** Embed Person B's 90s demo video + live GitHub Pages URL, test the public link on another laptop, proofread (mark unbuilt items as "planned"), and submit early before the Realms 2.0 deadline.
+
+---
+
+## 3. Exact Connection Steps for Person A (Session 3)
+
+1. Pull `main` and create your branch: `git checkout -b logic`.
+2. Import `ACTIONS` from `../scene/actions.js` so action strings stay identical.
+3. Export `{ startRound, doAction, tick, requestHint }` from `src/logic/index.js` returning the `view` shape in `AGENTS.md` (with `report.log` entries `{ time, action, ok, expectedAction, message }`).
+4. In `src/main.js`, swap **one line**:
    ```js
-   // Change from:
-   import { startRound, doAction, tick, requestHint } from './scene/fakeLogic.js';
-   // To:
    import { startRound, doAction, tick, requestHint } from './logic/index.js';
    ```
-   And add `<option value="faulty_meter">Trap: Faulty Meter</option>`, `<option value="open_lock">Trap: Open Lock</option>`, and `<option value="random">Random Trap</option>` in `src/ui/hud.js`.
-6. **Verify:** Run `npx vitest run` and `npm run build`, then merge `logic` into `main` together with Person B.
+5. In `src/ui/hud.js`, add `<option>` items for `faulty_meter`, `open_lock`, and `random` inside `#trap-select`.
+6. Run `npx vitest run` and `npm run build` before merging `logic` into `main`.

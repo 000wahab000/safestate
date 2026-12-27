@@ -1,17 +1,17 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
-import { BokehPass } from 'three/examples/jsm/postprocessing/BokehPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ARButton } from 'three/examples/jsm/webxr/ARButton.js';
 import { N8AOPass } from 'n8ao';
 import { ACTIONS } from './actions.js';
 import { playClick, playLockClack, playMeterBeep, playSparkZap } from './audio.js';
-import { makeSurfaceMaps } from './materials.js';
+import { makeBrushedMetalMap, makeEsdMatTexture, makeWoodBenchTextures } from './materials.js';
 
 const CAMERA_PRESETS = {
-  overview: { pos: new THREE.Vector3(0.0, 2.0, 2.65), target: new THREE.Vector3(0, 0.92, 0.02) },
+  overview: { pos: new THREE.Vector3(0.0, 2.02, 2.68), target: new THREE.Vector3(0, 0.92, 0.0) },
   isolation: { pos: new THREE.Vector3(-0.56, 1.68, 1.58), target: new THREE.Vector3(-0.56, 0.94, 0.06) },
   meter: { pos: new THREE.Vector3(0.62, 1.68, 1.56), target: new THREE.Vector3(0.64, 0.94, -0.04) },
 };
@@ -203,21 +203,23 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.05;
+  renderer.toneMappingExposure = 1.08;
   renderer.xr.enabled = true;
 
   const maxAnisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-  const brushedMaps = makeSurfaceMaps(maxAnisotropy, { mode: 'brushed' });
-  const rubberMaps = makeSurfaceMaps(maxAnisotropy, { mode: 'rubber' });
+  const woodMaps = makeWoodBenchTextures(maxAnisotropy);
+  const esdMatMap = makeEsdMatTexture(maxAnisotropy);
+  const brushedRoughness = makeBrushedMetalMap(maxAnisotropy);
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color('#0b1120');
+  scene.background = new THREE.Color('#131d2f');
+  scene.fog = new THREE.Fog('#131d2f', 7, 16);
 
   // Environment map lighting (replaces flat ambient fill)
   const pmrem = new THREE.PMREMGenerator(renderer);
   const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
   scene.environment = envTex;
-  scene.environmentIntensity = 0.82;
+  scene.environmentIntensity = 0.85;
 
   const camera = new THREE.PerspectiveCamera(44, window.innerWidth / window.innerHeight, 0.05, 40);
   camera.position.copy(CAMERA_PRESETS.overview.pos);
@@ -230,17 +232,17 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
   controls.maxDistance = 4.8;
   controls.update();
 
-  // Directional key + subtle rim light (no flat AmbientLight)
-  const keyLight = new THREE.DirectionalLight(0xfffbeb, 1.5);
-  keyLight.position.set(2.4, 4.2, 2.5);
+  // Warm key + cool rim lighting
+  const keyLight = new THREE.DirectionalLight(0xfffbeb, 1.55);
+  keyLight.position.set(2.6, 4.4, 2.8);
   keyLight.castShadow = true;
   keyLight.shadow.mapSize.set(1024, 1024);
-  keyLight.shadow.bias = -0.0005;
-  const rimLight = new THREE.DirectionalLight(0x38bdf8, 0.5);
-  rimLight.position.set(-2.5, 2.4, -2.5);
+  keyLight.shadow.bias = -0.0004;
+  const rimLight = new THREE.DirectionalLight(0x60a5fa, 0.55);
+  rimLight.position.set(-2.5, 2.5, -2.5);
   scene.add(keyLight, rimLight);
 
-  // Post-processing pipeline (MSAA target + N8AO + subtle Depth of Field + ACES OutputPass)
+  // Post-processing (MSAA + crisp N8AO contact shadows + ACES OutputPass; no blurry DoF)
   const msaaTarget = new THREE.WebGLRenderTarget(
     Math.max(1, Math.floor(window.innerWidth * currentDpr)),
     Math.max(1, Math.floor(window.innerHeight * currentDpr)),
@@ -248,35 +250,42 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
   );
   const composer = new EffectComposer(renderer, msaaTarget);
   const n8aoPass = new N8AOPass(scene, camera, window.innerWidth, window.innerHeight);
-  n8aoPass.configuration.aoRadius = 0.45;
-  n8aoPass.configuration.distanceFalloff = 0.6;
-  n8aoPass.configuration.intensity = 2.1;
+  n8aoPass.configuration.aoRadius = 0.35;
+  n8aoPass.configuration.distanceFalloff = 0.65;
+  n8aoPass.configuration.intensity = 1.4;
   n8aoPass.configuration.gammaCorrection = false;
   n8aoPass.setQualityMode('Medium');
 
-  const bokehPass = new BokehPass(scene, camera, {
-    focus: camera.position.distanceTo(controls.target),
-    aperture: 0.00014,
-    maxblur: 0.0035,
-  });
   const outputPass = new OutputPass();
   composer.addPass(n8aoPass);
-  composer.addPass(bokehPass);
   composer.addPass(outputPass);
 
   let ppEnabled = true;
 
-  // Room floor (hidden during AR passthrough)
+  // Workshop floor & subtle service bay back wall (hidden during AR passthrough)
   const roomGroup = new THREE.Group();
   const floor = new THREE.Mesh(
-    new THREE.PlaneGeometry(16, 16),
-    new THREE.MeshStandardMaterial({ color: '#111827', roughness: 0.9, metalness: 0.05 })
+    new THREE.PlaneGeometry(18, 18),
+    new THREE.MeshStandardMaterial({ color: '#1b2638', roughness: 0.88, metalness: 0.08 })
   );
   floor.rotation.x = -Math.PI / 2;
   floor.receiveShadow = true;
-  const grid = new THREE.GridHelper(12, 24, 0x334155, 0x1e293b);
+  const grid = new THREE.GridHelper(12, 24, 0x3b4d6b, 0x243247);
   grid.position.y = 0.002;
-  roomGroup.add(floor, grid);
+  const backWall = new THREE.Mesh(
+    new THREE.BoxGeometry(6.5, 2.6, 0.08),
+    new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.9 })
+  );
+  backWall.position.set(0, 1.3, -1.25);
+  backWall.receiveShadow = true;
+  const wallSign = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.8, 0.45),
+    new THREE.MeshBasicMaterial({
+      map: makeDecalTexture('EV SAFETY BAY', '54V ISOLATION BENCH', '#0f172a', '#eab308', maxAnisotropy),
+    })
+  );
+  wallSign.position.set(0, 1.95, -1.2);
+  roomGroup.add(floor, grid, backWall, wallSign);
   scene.add(roomGroup);
 
   const worldGroup = new THREE.Group();
@@ -284,51 +293,80 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
 
   // Shared procedural PBR materials
   const metalMat = new THREE.MeshStandardMaterial({
-    color: '#94a3b8',
-    roughnessMap: brushedMaps.roughnessMap,
-    metalnessMap: brushedMaps.metalnessMap,
-    roughness: 0.55,
+    color: '#cbd5e1',
+    roughnessMap: brushedRoughness,
+    roughness: 0.34,
     metalness: 0.85,
   });
-  const darkMetalMat = new THREE.MeshStandardMaterial({
+  const frameSteelMat = new THREE.MeshStandardMaterial({
     color: '#334155',
-    roughnessMap: brushedMaps.roughnessMap,
-    metalnessMap: brushedMaps.metalnessMap,
-    roughness: 0.65,
-    metalness: 0.65,
+    roughnessMap: brushedRoughness,
+    roughness: 0.48,
+    metalness: 0.7,
   });
-  const rubberMat = new THREE.MeshStandardMaterial({
-    color: '#172033',
-    roughnessMap: rubberMaps.roughnessMap,
-    metalnessMap: rubberMaps.metalnessMap,
-    roughness: 0.92,
-    metalness: 0.06,
+  const cabinetRedMat = new THREE.MeshStandardMaterial({
+    color: '#b91c1c',
+    roughness: 0.36,
+    metalness: 0.35,
+  });
+  const woodTopMat = new THREE.MeshStandardMaterial({
+    map: woodMaps.map,
+    roughnessMap: woodMaps.roughnessMap,
+    roughness: 0.58,
+    metalness: 0.04,
+  });
+  const esdMatMaterial = new THREE.MeshStandardMaterial({
+    map: esdMatMap,
+    roughness: 0.88,
+    metalness: 0.04,
   });
 
-  // Wide 3.1m x 1.5m workbench & insulated HV mat
+  // Heavy butcher-block EV service workbench with steel apron, legs, shelf, & tool drawers
   const bench = new THREE.Group();
   bench.name = 'bench';
-  const benchTop = new THREE.Mesh(new THREE.BoxGeometry(3.1, 0.08, 1.5), darkMetalMat);
-  benchTop.position.set(0, 0.8, 0);
+
+  const benchTop = new THREE.Mesh(new RoundedBoxGeometry(3.16, 0.075, 1.56, 3, 0.014), woodTopMat);
+  benchTop.position.set(0, 0.81, 0);
   benchTop.castShadow = true;
   benchTop.receiveShadow = true;
 
-  const hvMat = new THREE.Mesh(new THREE.BoxGeometry(2.86, 0.014, 1.28), rubberMat);
-  hvMat.position.set(0, 0.847, 0);
+  const apron = new THREE.Mesh(new RoundedBoxGeometry(3.04, 0.08, 1.44, 2, 0.008), frameSteelMat);
+  apron.position.set(0, 0.735, 0);
+  apron.castShadow = true;
+
+  const hvMat = new THREE.Mesh(new RoundedBoxGeometry(2.86, 0.012, 1.28, 2, 0.004), esdMatMaterial);
+  hvMat.position.set(0, 0.852, 0);
   hvMat.receiveShadow = true;
 
-  for (const [lx, lz] of [[-1.4, -0.62], [1.4, -0.62], [-1.4, 0.62], [1.4, 0.62]]) {
-    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.76, 0.08), darkMetalMat);
-    leg.position.set(lx, 0.38, lz);
+  // 4 steel legs + leveling feet + lower steel shelf
+  for (const [lx, lz] of [[-1.44, -0.64], [1.44, -0.64], [-1.44, 0.64], [1.44, 0.64]]) {
+    const leg = new THREE.Mesh(new RoundedBoxGeometry(0.075, 0.72, 0.075, 2, 0.008), frameSteelMat);
+    leg.position.set(lx, 0.36, lz);
     leg.castShadow = true;
-    bench.add(leg);
+    const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.06, 0.025, 16), metalMat);
+    foot.position.set(lx, 0.012, lz);
+    bench.add(leg, foot);
   }
+  const lowerShelf = new THREE.Mesh(new RoundedBoxGeometry(2.86, 0.03, 1.26, 2, 0.006), frameSteelMat);
+  lowerShelf.position.set(0, 0.2, 0);
+  lowerShelf.receiveShadow = true;
+
+  // Under-bench red mechanic tool cabinet (left side)
+  const cabinet = new THREE.Mesh(new RoundedBoxGeometry(0.76, 0.44, 1.18, 2, 0.012), cabinetRedMat);
+  cabinet.position.set(-1.02, 0.46, 0.02);
+  cabinet.castShadow = true;
+  for (let d = 0; d < 3; d++) {
+    const handle = new THREE.Mesh(new RoundedBoxGeometry(0.46, 0.018, 0.024, 2, 0.004), metalMat);
+    handle.position.set(-1.02, 0.57 - d * 0.12, 0.62);
+    bench.add(handle);
+  }
+
   const benchLabel = makeLabelSprite('HV Service Bench', maxAnisotropy);
   benchLabel.sprite.position.set(1.12, 0.92, 0.62);
-  bench.add(benchTop, hvMat, benchLabel.sprite);
+  bench.add(benchTop, apron, hvMat, lowerShelf, cabinet, benchLabel.sprite);
   worldGroup.add(bench);
 
-  // Scooter Rear Chassis Frame & Hub Wheel (cleanly behind the bench stations)
+  // Scooter Rear Chassis Frame & Hub Wheel (behind the bench stations)
   const scooterFrame = new THREE.Group();
   scooterFrame.add(
     makeTube(
@@ -340,13 +378,13 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
       ],
       0.02,
       '#64748b',
-      0.7,
+      0.75,
       0.35
     )
   );
   const tire = new THREE.Mesh(
     new THREE.CylinderGeometry(0.21, 0.21, 0.09, 28),
-    new THREE.MeshStandardMaterial({ color: '#0f172a', roughnessMap: rubberMaps.roughnessMap, roughness: 0.92 })
+    new THREE.MeshStandardMaterial({ color: '#0f172a', roughness: 0.92 })
   );
   tire.rotation.x = Math.PI / 2;
   tire.position.set(1.18, 1.05, -0.54);
@@ -408,18 +446,17 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
   const battery = new THREE.Group();
   battery.name = 'battery';
   const packMesh = new THREE.Mesh(
-    new THREE.BoxGeometry(0.52, 0.23, 0.36),
+    new RoundedBoxGeometry(0.52, 0.23, 0.36, 3, 0.018),
     new THREE.MeshStandardMaterial({
       color: '#1e3a5f',
-      roughnessMap: brushedMaps.roughnessMap,
-      metalnessMap: brushedMaps.metalnessMap,
-      roughness: 0.48,
-      metalness: 0.45,
+      roughnessMap: brushedRoughness,
+      roughness: 0.45,
+      metalness: 0.35,
     })
   );
   packMesh.position.set(-0.72, 0.97, -0.02);
   packMesh.castShadow = true;
-  const packHandle = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.03, 0.04), metalMat);
+  const packHandle = new THREE.Mesh(new RoundedBoxGeometry(0.24, 0.03, 0.04, 2, 0.008), metalMat);
   packHandle.position.set(-0.72, 1.1, -0.14);
   const decal = new THREE.Mesh(
     new THREE.PlaneGeometry(0.4, 0.16),
@@ -434,7 +471,7 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
 
   // 2. Key switch (-1.05, +0.44)
   const switchGroup = new THREE.Group();
-  const switchPad = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.03, 0.18), darkMetalMat);
+  const switchPad = new THREE.Mesh(new RoundedBoxGeometry(0.18, 0.032, 0.18, 2, 0.008), frameSteelMat);
   switchPad.position.set(-1.05, 0.87, 0.44);
   const switchBase = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 0.05, 24), metalMat);
   switchBase.position.set(-1.05, 0.9, 0.44);
@@ -443,7 +480,7 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
   const keyBlade = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.075, 0.014), metalMat);
   keyBlade.position.y = 0.038;
   const keyFob = new THREE.Mesh(
-    new THREE.BoxGeometry(0.045, 0.045, 0.022),
+    new RoundedBoxGeometry(0.045, 0.045, 0.022, 2, 0.006),
     new THREE.MeshStandardMaterial({ color: '#22c55e', roughness: 0.4 })
   );
   keyFob.position.y = 0.082;
@@ -460,10 +497,10 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
 
   // 3. Main Battery Connector (-0.18, -0.02)
   const batConnGroup = new THREE.Group();
-  const batSocket = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.09, 0.1), darkMetalMat);
+  const batSocket = new THREE.Mesh(new RoundedBoxGeometry(0.08, 0.09, 0.1, 2, 0.01), frameSteelMat);
   batSocket.position.set(-0.28, 0.92, -0.02);
   const batPlug = new THREE.Mesh(
-    new THREE.BoxGeometry(0.14, 0.08, 0.11),
+    new RoundedBoxGeometry(0.14, 0.08, 0.11, 2, 0.012),
     new THREE.MeshStandardMaterial({ color: '#ea580c', roughness: 0.35 })
   );
   batPlug.position.set(-0.16, 0.92, -0.02);
@@ -481,7 +518,7 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
   // 4. Charger connector trap (-1.18, -0.38)
   const chargerGroup = new THREE.Group();
   const chargerBrick = new THREE.Mesh(
-    new THREE.BoxGeometry(0.24, 0.11, 0.17),
+    new RoundedBoxGeometry(0.24, 0.11, 0.17, 3, 0.014),
     new THREE.MeshStandardMaterial({ color: '#0369a1', roughness: 0.4, metalness: 0.15 })
   );
   chargerBrick.position.set(-1.18, 0.91, -0.4);
@@ -492,7 +529,7 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
   );
   chargerLed.position.set(-1.1, 0.97, -0.36);
   const chargerPlug = new THREE.Mesh(
-    new THREE.BoxGeometry(0.1, 0.075, 0.09),
+    new RoundedBoxGeometry(0.1, 0.075, 0.09, 2, 0.01),
     new THREE.MeshStandardMaterial({ color: '#38bdf8', roughness: 0.35 })
   );
   chargerPlug.position.set(-0.98, 0.94, -0.22);
@@ -517,16 +554,16 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
 
   // 5. LOTO Lockout device in dedicated front-center tray (-0.18, +0.46)
   const lotoTray = new THREE.Mesh(
-    new THREE.BoxGeometry(0.24, 0.02, 0.22),
-    new THREE.MeshStandardMaterial({ color: '#eab308', roughness: 0.65 })
+    new RoundedBoxGeometry(0.24, 0.022, 0.22, 2, 0.006),
+    new THREE.MeshStandardMaterial({ color: '#eab308', roughness: 0.55 })
   );
-  lotoTray.position.set(-0.18, 0.864, 0.46);
+  lotoTray.position.set(-0.18, 0.865, 0.46);
   worldGroup.add(lotoTray);
 
   const lockGroup = new THREE.Group();
   const lockClamp = new THREE.Group();
   const lockBody = new THREE.Mesh(
-    new THREE.BoxGeometry(0.16, 0.11, 0.14),
+    new RoundedBoxGeometry(0.16, 0.11, 0.14, 3, 0.014),
     new THREE.MeshStandardMaterial({ color: '#dc2626', roughness: 0.35 })
   );
   lockBody.castShadow = true;
@@ -550,8 +587,8 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
   meterStand.position.set(0.44, 0.91, 0.34);
   meterStand.rotation.x = -0.32;
   const meterBody = new THREE.Mesh(
-    new THREE.BoxGeometry(0.24, 0.06, 0.34),
-    new THREE.MeshStandardMaterial({ color: '#eab308', roughness: 0.45 })
+    new RoundedBoxGeometry(0.24, 0.06, 0.34, 3, 0.014),
+    new THREE.MeshStandardMaterial({ color: '#eab308', roughness: 0.42 })
   );
   meterBody.castShadow = true;
   const meterScreen = makeMeterScreen(maxAnisotropy);
@@ -562,7 +599,7 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
   );
   screenMesh.rotation.x = -Math.PI / 2;
   screenMesh.position.set(0, 0.032, -0.075);
-  const meterDial = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.046, 0.02, 20), darkMetalMat);
+  const meterDial = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.046, 0.02, 20), frameSteelMat);
   meterDial.position.set(0, 0.036, 0.04);
   meterStand.add(meterBody, screenMesh, meterDial);
   meterGroup.add(meterStand);
@@ -598,8 +635,8 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
   // 7. Known 54V Proving Unit (+0.48, -0.44)
   const knownGroup = new THREE.Group();
   const knownBox = new THREE.Mesh(
-    new THREE.BoxGeometry(0.26, 0.13, 0.22),
-    new THREE.MeshStandardMaterial({ color: '#5b21b6', roughness: 0.42 })
+    new RoundedBoxGeometry(0.26, 0.13, 0.22, 3, 0.014),
+    new THREE.MeshStandardMaterial({ color: '#5b21b6', roughness: 0.4 })
   );
   knownBox.position.set(0.48, 0.92, -0.44);
   knownBox.castShadow = true;
@@ -621,12 +658,12 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
 
   // 8. Controller Work Point (+1.06, -0.04)
   const workGroup = new THREE.Group();
-  const workBase = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.14, 0.28), darkMetalMat);
+  const workBase = new THREE.Mesh(new RoundedBoxGeometry(0.36, 0.14, 0.28, 3, 0.016), frameSteelMat);
   workBase.position.set(1.06, 0.92, -0.04);
   workBase.castShadow = true;
   const termMat = new THREE.MeshStandardMaterial({
     color: '#d97706',
-    roughnessMap: brushedMaps.roughnessMap,
+    roughnessMap: brushedRoughness,
     metalness: 0.9,
     roughness: 0.22,
   });
@@ -709,7 +746,7 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
     new THREE.MeshBasicMaterial({ color: '#ef4444', side: THREE.DoubleSide, transparent: true, opacity: 0.75 })
   );
   hazardContour.rotation.x = -Math.PI / 2;
-  hazardContour.position.set(1.06, 0.858, -0.04);
+  hazardContour.position.set(1.06, 0.86, -0.04);
   hazardContour.visible = false;
   worldGroup.add(hazardContour);
 
@@ -869,11 +906,9 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
     composer.setPixelRatio(currentDpr);
     composer.setSize(w, h);
     n8aoPass.setSize(w, h);
-    bokehPass.uniforms['aspect'].value = camera.aspect;
   }
   window.addEventListener('resize', updateViewportSize);
 
-  // Suspend rendering when tab is hidden & adapt to DPR changes
   let tabHidden = typeof document !== 'undefined' ? document.hidden : false;
   function onVisibilityChange() {
     tabHidden = document.hidden;
@@ -968,16 +1003,13 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
     const dt = Math.min(clock.getDelta(), 0.05);
     const t = clock.elapsedTime;
 
-    // Adaptive performance fallback (Codrops PerformanceMonitor pattern)
     fpsTimer += dt;
     fpsFrames += 1;
     if (fpsTimer >= 1.0) {
       const fps = fpsFrames / fpsTimer;
       if (fps < 28 && !renderer.xr.isPresenting) {
         lowFpsStreak += 1;
-        if (lowFpsStreak === 2 && bokehPass.enabled) {
-          bokehPass.enabled = false;
-        } else if (lowFpsStreak >= 3 && ppEnabled) {
+        if (lowFpsStreak >= 2 && ppEnabled) {
           ppEnabled = false;
           currentDpr = Math.max(1, currentDpr * 0.8);
           updateViewportSize();
@@ -1022,7 +1054,7 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
     const hintPos = hintKey ? anchors[hintKey] : null;
     if (hintPos) {
       hintRing.visible = true;
-      hintRing.position.set(hintPos.x, 0.86, hintPos.z);
+      hintRing.position.set(hintPos.x, 0.862, hintPos.z);
       const pulse = 1 + 0.12 * Math.sin(t * 6);
       hintRing.scale.set(pulse, pulse, 1);
 
@@ -1046,7 +1078,7 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
     const hoverPos = hoveredKey ? anchors[hoveredKey] : null;
     if (hoverPos && resolveAction(hoveredKey)) {
       hoverRing.visible = true;
-      hoverRing.position.set(hoverPos.x, 0.858, hoverPos.z);
+      hoverRing.position.set(hoverPos.x, 0.86, hoverPos.z);
     } else {
       hoverRing.visible = false;
     }
@@ -1070,9 +1102,6 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
     if (!renderer.xr.isPresenting) {
       controls.update();
       if (ppEnabled) {
-        if (bokehPass.enabled) {
-          bokehPass.uniforms['focus'].value = camera.position.distanceTo(controls.target);
-        }
         composer.render();
       } else {
         renderer.render(scene, camera);
