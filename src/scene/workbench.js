@@ -8,21 +8,24 @@ import { ARButton } from 'three/examples/jsm/webxr/ARButton.js';
 import { N8AOPass } from 'n8ao';
 import { ACTIONS } from './actions.js';
 import { playClick, playLockClack, playMeterBeep, playSparkZap } from './audio.js';
-import { makeBrushedMetalMap, makeEsdMatTexture, makeWoodBenchTextures } from './materials.js';
+import { makeBrushedMetalMap, makeEsdMatTexture } from './materials.js';
+import { buildHangarAndLift } from './hangar.js';
+import { buildOlaScooter } from './olaScooter.js';
 
+// 3/4 eye-level mechanic camera looking into the EV Hangar & Ola scooter lift
 const CAMERA_PRESETS = {
-  overview: { pos: new THREE.Vector3(0.0, 2.02, 2.68), target: new THREE.Vector3(0, 0.92, 0.0) },
-  isolation: { pos: new THREE.Vector3(-0.56, 1.68, 1.58), target: new THREE.Vector3(-0.56, 0.94, 0.06) },
-  meter: { pos: new THREE.Vector3(0.62, 1.68, 1.56), target: new THREE.Vector3(0.64, 0.94, -0.04) },
+  overview: { pos: new THREE.Vector3(0.28, 1.72, 2.72), target: new THREE.Vector3(0.05, 0.92, 0.08) },
+  isolation: { pos: new THREE.Vector3(-0.35, 1.48, 1.42), target: new THREE.Vector3(-0.26, 0.92, -0.1) },
+  meter: { pos: new THREE.Vector3(0.64, 1.48, 1.72), target: new THREE.Vector3(0.54, 0.92, 0.34) },
 };
 
 const OBJECT_DISPLAY = {
-  switch: { title: 'Key Switch', hint: 'Click to turn ignition OFF' },
-  charger_connector: { title: 'AC Charger Plug', hint: 'Click to unplug charger feed' },
-  battery_connector: { title: 'Main Battery Plug (54V)', hint: 'Click to disconnect battery' },
-  lock: { title: 'LOTO Lockout Device', hint: 'Click to fit / verify lock' },
+  switch: { title: 'Scooter Key Switch', hint: 'Click to turn scooter ignition OFF' },
+  charger_connector: { title: 'AC Charger Plug', hint: 'Click to unplug charger from scooter' },
+  battery_connector: { title: 'Main Battery Plug (54V)', hint: 'Click to disconnect 54V pack' },
+  lock: { title: 'LOTO Lockout Device', hint: 'Click to fit / verify lockout' },
   known_source: { title: 'Known 54V Proving Unit', hint: 'Click to prove multimeter (Live)' },
-  work_point: { title: 'Controller Busbars (Work Point)', hint: 'Click to probe for 0 V (Dead)' },
+  work_point: { title: 'Motor Controller Busbars', hint: 'Click to probe for 0 V (Dead)' },
   meter: { title: 'Digital Multimeter', hint: 'Displays live probe voltage' },
 };
 
@@ -39,7 +42,7 @@ function drawLabelCanvas(canvas, text, done = false) {
   ctx.stroke();
 
   ctx.fillStyle = done ? '#86efac' : '#f8fafc';
-  ctx.font = 'bold 38px system-ui, -apple-system, sans-serif';
+  ctx.font = 'bold 36px system-ui, -apple-system, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText(done ? `✓ ${text}` : text, canvas.width / 2, canvas.height / 2);
@@ -55,7 +58,7 @@ function makeLabelSprite(text, anisotropy) {
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = anisotropy;
   const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, depthTest: true }));
-  sprite.scale.set(0.36, 0.088, 1);
+  sprite.scale.set(0.35, 0.086, 1);
   sprite.renderOrder = 10;
 
   return {
@@ -107,7 +110,7 @@ function makeDecalTexture(title, subtitle, bg, accent, anisotropy) {
   ctx.textAlign = 'center';
   ctx.fillText(title, 256, 38);
   ctx.fillStyle = '#f8fafc';
-  ctx.font = 'bold 46px ui-monospace, monospace';
+  ctx.font = 'bold 44px ui-monospace, monospace';
   ctx.fillText(subtitle, 256, 166);
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
@@ -180,14 +183,14 @@ function drawSpatialBoard(board, view) {
   texture.needsUpdate = true;
 }
 
-function makeTube(points, radius, color, metalness = 0.08, roughness = 0.55) {
+function makeTube(points, radius, color) {
   const curve = new THREE.CatmullRomCurve3(points);
-  const mesh = new THREE.Mesh(
+  const m = new THREE.Mesh(
     new THREE.TubeGeometry(curve, 24, radius, 12, false),
-    new THREE.MeshStandardMaterial({ color, metalness, roughness })
+    new THREE.MeshStandardMaterial({ color, roughness: 0.45, metalness: 0.1 })
   );
-  mesh.castShadow = true;
-  return mesh;
+  m.castShadow = true;
+  return m;
 }
 
 export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
@@ -203,46 +206,44 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.08;
+  renderer.toneMappingExposure = 1.1;
   renderer.xr.enabled = true;
 
   const maxAnisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-  const woodMaps = makeWoodBenchTextures(maxAnisotropy);
   const esdMatMap = makeEsdMatTexture(maxAnisotropy);
   const brushedRoughness = makeBrushedMetalMap(maxAnisotropy);
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color('#131d2f');
-  scene.fog = new THREE.Fog('#131d2f', 7, 16);
+  scene.fog = new THREE.Fog('#131d2f', 8, 18);
 
-  // Environment map lighting (replaces flat ambient fill)
   const pmrem = new THREE.PMREMGenerator(renderer);
   const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
   scene.environment = envTex;
-  scene.environmentIntensity = 0.85;
+  scene.environmentIntensity = 0.9;
 
-  const camera = new THREE.PerspectiveCamera(44, window.innerWidth / window.innerHeight, 0.05, 40);
+  const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.05, 45);
   camera.position.copy(CAMERA_PRESETS.overview.pos);
 
   const controls = new OrbitControls(camera, canvas);
   controls.target.copy(CAMERA_PRESETS.overview.target);
   controls.enableDamping = true;
-  controls.maxPolarAngle = Math.PI * 0.47;
-  controls.minDistance = 1.1;
-  controls.maxDistance = 4.8;
+  controls.maxPolarAngle = Math.PI * 0.485;
+  controls.minDistance = 1.15;
+  controls.maxDistance = 5.2;
   controls.update();
 
-  // Warm key + cool rim lighting
-  const keyLight = new THREE.DirectionalLight(0xfffbeb, 1.55);
-  keyLight.position.set(2.6, 4.4, 2.8);
+  // Hangar key light + cool side fill
+  const keyLight = new THREE.DirectionalLight(0xfffbeb, 1.6);
+  keyLight.position.set(2.5, 4.6, 3.0);
   keyLight.castShadow = true;
   keyLight.shadow.mapSize.set(1024, 1024);
   keyLight.shadow.bias = -0.0004;
-  const rimLight = new THREE.DirectionalLight(0x60a5fa, 0.55);
-  rimLight.position.set(-2.5, 2.5, -2.5);
+  const rimLight = new THREE.DirectionalLight(0x60a5fa, 0.6);
+  rimLight.position.set(-2.8, 2.8, -2.5);
   scene.add(keyLight, rimLight);
 
-  // Post-processing (MSAA + crisp N8AO contact shadows + ACES OutputPass; no blurry DoF)
+  // MSAA + crisp N8AO + ACES OutputPass
   const msaaTarget = new THREE.WebGLRenderTarget(
     Math.max(1, Math.floor(window.innerWidth * currentDpr)),
     Math.max(1, Math.floor(window.innerHeight * currentDpr)),
@@ -250,9 +251,9 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
   );
   const composer = new EffectComposer(renderer, msaaTarget);
   const n8aoPass = new N8AOPass(scene, camera, window.innerWidth, window.innerHeight);
-  n8aoPass.configuration.aoRadius = 0.35;
+  n8aoPass.configuration.aoRadius = 0.36;
   n8aoPass.configuration.distanceFalloff = 0.65;
-  n8aoPass.configuration.intensity = 1.4;
+  n8aoPass.configuration.intensity = 1.45;
   n8aoPass.configuration.gammaCorrection = false;
   n8aoPass.setQualityMode('Medium');
 
@@ -262,167 +263,24 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
 
   let ppEnabled = true;
 
-  // Workshop floor & subtle service bay back wall (hidden during AR passthrough)
-  const roomGroup = new THREE.Group();
-  const floor = new THREE.Mesh(
-    new THREE.PlaneGeometry(18, 18),
-    new THREE.MeshStandardMaterial({ color: '#1b2638', roughness: 0.88, metalness: 0.08 })
-  );
-  floor.rotation.x = -Math.PI / 2;
-  floor.receiveShadow = true;
-  const grid = new THREE.GridHelper(12, 24, 0x3b4d6b, 0x243247);
-  grid.position.y = 0.002;
-  const backWall = new THREE.Mesh(
-    new THREE.BoxGeometry(6.5, 2.6, 0.08),
-    new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.9 })
-  );
-  backWall.position.set(0, 1.3, -1.25);
-  backWall.receiveShadow = true;
-  const wallSign = new THREE.Mesh(
-    new THREE.PlaneGeometry(1.8, 0.45),
-    new THREE.MeshBasicMaterial({
-      map: makeDecalTexture('EV SAFETY BAY', '54V ISOLATION BENCH', '#0f172a', '#eab308', maxAnisotropy),
-    })
-  );
-  wallSign.position.set(0, 1.95, -1.2);
-  roomGroup.add(floor, grid, backWall, wallSign);
+  // Build Hangar + Hydraulic Lift + Side Diagnostic Cart + Ola EV Scooter
+  const { roomGroup, bayGroup } = buildHangarAndLift({
+    anisotropy: maxAnisotropy,
+    brushedRoughness,
+    esdMatMap,
+    makeDecalTexture,
+  });
   scene.add(roomGroup);
 
   const worldGroup = new THREE.Group();
+  worldGroup.add(bayGroup);
   scene.add(worldGroup);
 
-  // Shared procedural PBR materials
-  const metalMat = new THREE.MeshStandardMaterial({
-    color: '#cbd5e1',
-    roughnessMap: brushedRoughness,
-    roughness: 0.34,
-    metalness: 0.85,
+  const { scooter, deckY, baseZ, alloyMat, darkTrimMat } = buildOlaScooter({
+    anisotropy: maxAnisotropy,
+    brushedRoughness,
   });
-  const frameSteelMat = new THREE.MeshStandardMaterial({
-    color: '#334155',
-    roughnessMap: brushedRoughness,
-    roughness: 0.48,
-    metalness: 0.7,
-  });
-  const cabinetRedMat = new THREE.MeshStandardMaterial({
-    color: '#b91c1c',
-    roughness: 0.36,
-    metalness: 0.35,
-  });
-  const woodTopMat = new THREE.MeshStandardMaterial({
-    map: woodMaps.map,
-    roughnessMap: woodMaps.roughnessMap,
-    roughness: 0.58,
-    metalness: 0.04,
-  });
-  const esdMatMaterial = new THREE.MeshStandardMaterial({
-    map: esdMatMap,
-    roughness: 0.88,
-    metalness: 0.04,
-  });
-
-  // Heavy butcher-block EV service workbench with steel apron, legs, shelf, & tool drawers
-  const bench = new THREE.Group();
-  bench.name = 'bench';
-
-  const benchTop = new THREE.Mesh(new RoundedBoxGeometry(3.16, 0.075, 1.56, 3, 0.014), woodTopMat);
-  benchTop.position.set(0, 0.81, 0);
-  benchTop.castShadow = true;
-  benchTop.receiveShadow = true;
-
-  const apron = new THREE.Mesh(new RoundedBoxGeometry(3.04, 0.08, 1.44, 2, 0.008), frameSteelMat);
-  apron.position.set(0, 0.735, 0);
-  apron.castShadow = true;
-
-  const hvMat = new THREE.Mesh(new RoundedBoxGeometry(2.86, 0.012, 1.28, 2, 0.004), esdMatMaterial);
-  hvMat.position.set(0, 0.852, 0);
-  hvMat.receiveShadow = true;
-
-  // 4 steel legs + leveling feet + lower steel shelf
-  for (const [lx, lz] of [[-1.44, -0.64], [1.44, -0.64], [-1.44, 0.64], [1.44, 0.64]]) {
-    const leg = new THREE.Mesh(new RoundedBoxGeometry(0.075, 0.72, 0.075, 2, 0.008), frameSteelMat);
-    leg.position.set(lx, 0.36, lz);
-    leg.castShadow = true;
-    const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.06, 0.025, 16), metalMat);
-    foot.position.set(lx, 0.012, lz);
-    bench.add(leg, foot);
-  }
-  const lowerShelf = new THREE.Mesh(new RoundedBoxGeometry(2.86, 0.03, 1.26, 2, 0.006), frameSteelMat);
-  lowerShelf.position.set(0, 0.2, 0);
-  lowerShelf.receiveShadow = true;
-
-  // Under-bench red mechanic tool cabinet (left side)
-  const cabinet = new THREE.Mesh(new RoundedBoxGeometry(0.76, 0.44, 1.18, 2, 0.012), cabinetRedMat);
-  cabinet.position.set(-1.02, 0.46, 0.02);
-  cabinet.castShadow = true;
-  for (let d = 0; d < 3; d++) {
-    const handle = new THREE.Mesh(new RoundedBoxGeometry(0.46, 0.018, 0.024, 2, 0.004), metalMat);
-    handle.position.set(-1.02, 0.57 - d * 0.12, 0.62);
-    bench.add(handle);
-  }
-
-  const benchLabel = makeLabelSprite('HV Service Bench', maxAnisotropy);
-  benchLabel.sprite.position.set(1.12, 0.92, 0.62);
-  bench.add(benchTop, apron, hvMat, lowerShelf, cabinet, benchLabel.sprite);
-  worldGroup.add(bench);
-
-  // Scooter Rear Chassis Frame & Hub Wheel (behind the bench stations)
-  const scooterFrame = new THREE.Group();
-  scooterFrame.add(
-    makeTube(
-      [
-        new THREE.Vector3(-0.92, 0.9, -0.64),
-        new THREE.Vector3(0.0, 0.9, -0.64),
-        new THREE.Vector3(0.86, 0.96, -0.6),
-        new THREE.Vector3(1.18, 1.05, -0.52),
-      ],
-      0.02,
-      '#64748b',
-      0.75,
-      0.35
-    )
-  );
-  const tire = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.21, 0.21, 0.09, 28),
-    new THREE.MeshStandardMaterial({ color: '#0f172a', roughness: 0.92 })
-  );
-  tire.rotation.x = Math.PI / 2;
-  tire.position.set(1.18, 1.05, -0.54);
-  const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.096, 20), metalMat);
-  rim.rotation.x = Math.PI / 2;
-  rim.position.copy(tire.position);
-  scooterFrame.add(tire, rim);
-  worldGroup.add(scooterFrame);
-
-  // Routed HV orange wiring harness along the mat
-  worldGroup.add(
-    makeTube(
-      [
-        new THREE.Vector3(-0.78, 0.89, 0.12),
-        new THREE.Vector3(-0.92, 0.87, 0.28),
-        new THREE.Vector3(-1.05, 0.87, 0.44),
-      ],
-      0.012,
-      '#ea580c'
-    ),
-    makeTube(
-      [
-        new THREE.Vector3(-0.46, 0.92, -0.02),
-        new THREE.Vector3(-0.28, 0.92, -0.02),
-      ],
-      0.014,
-      '#f97316'
-    ),
-    makeTube(
-      [
-        new THREE.Vector3(-0.08, 0.92, -0.02),
-        new THREE.Vector3(0.12, 0.87, -0.02),
-        new THREE.Vector3(0.88, 0.87, -0.04),
-      ],
-      0.014,
-      '#f97316'
-    )
-  );
+  worldGroup.add(scooter);
 
   const interactiveMeshes = [];
   const anchors = {};
@@ -442,104 +300,96 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
     }
   }
 
-  // 1. Battery pack (-0.72, -0.02)
+  // 1. 54V Battery inside the scooter's open floorboard bay
   const battery = new THREE.Group();
   battery.name = 'battery';
   const packMesh = new THREE.Mesh(
-    new RoundedBoxGeometry(0.52, 0.23, 0.36, 3, 0.018),
-    new THREE.MeshStandardMaterial({
-      color: '#1e3a5f',
-      roughnessMap: brushedRoughness,
-      roughness: 0.45,
-      metalness: 0.35,
-    })
+    new RoundedBoxGeometry(0.46, 0.14, 0.3, 2, 0.014),
+    new THREE.MeshStandardMaterial({ color: '#1e3a5f', roughness: 0.42, metalness: 0.35 })
   );
-  packMesh.position.set(-0.72, 0.97, -0.02);
+  packMesh.position.set(-0.26, deckY + 0.24, baseZ);
   packMesh.castShadow = true;
-  const packHandle = new THREE.Mesh(new RoundedBoxGeometry(0.24, 0.03, 0.04, 2, 0.008), metalMat);
-  packHandle.position.set(-0.72, 1.1, -0.14);
   const decal = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.4, 0.16),
+    new THREE.PlaneGeometry(0.32, 0.13),
     new THREE.MeshBasicMaterial({ map: makeDecalTexture('HIGH VOLTAGE', '54V Li-ION', '#0f172a', '#facc15', maxAnisotropy) })
   );
   decal.rotation.x = -Math.PI / 2;
-  decal.position.set(-0.72, 1.087, 0.02);
+  decal.position.set(-0.26, deckY + 0.312, baseZ);
   const batLabel = makeLabelSprite('Battery (54V)', maxAnisotropy);
-  batLabel.sprite.position.set(-0.72, 1.24, -0.02);
-  battery.add(packMesh, packHandle, decal, batLabel.sprite);
+  batLabel.sprite.position.set(-0.26, deckY + 0.56, baseZ - 0.12);
+  battery.add(packMesh, decal, batLabel.sprite);
   worldGroup.add(battery);
 
-  // 2. Key switch (-1.05, +0.44)
+  // 2. Ignition Key Switch on inner front apron of the Ola scooter
   const switchGroup = new THREE.Group();
-  const switchPad = new THREE.Mesh(new RoundedBoxGeometry(0.18, 0.032, 0.18, 2, 0.008), frameSteelMat);
-  switchPad.position.set(-1.05, 0.87, 0.44);
-  const switchBase = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 0.05, 24), metalMat);
-  switchBase.position.set(-1.05, 0.9, 0.44);
+  const switchBase = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.048, 0.03, 20), alloyMat);
+  switchBase.rotation.z = -Math.PI / 2;
+  switchBase.position.set(-0.56, deckY + 0.72, baseZ + 0.12);
   const switchRotor = new THREE.Group();
-  switchRotor.position.set(-1.05, 0.93, 0.44);
-  const keyBlade = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.075, 0.014), metalMat);
-  keyBlade.position.y = 0.038;
+  switchRotor.position.set(-0.54, deckY + 0.72, baseZ + 0.12);
+  const keyBlade = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.018, 0.012), alloyMat);
+  keyBlade.position.x = 0.028;
   const keyFob = new THREE.Mesh(
-    new RoundedBoxGeometry(0.045, 0.045, 0.022, 2, 0.006),
+    new RoundedBoxGeometry(0.04, 0.04, 0.02, 2, 0.005),
     new THREE.MeshStandardMaterial({ color: '#22c55e', roughness: 0.4 })
   );
-  keyFob.position.y = 0.082;
+  keyFob.position.x = 0.062;
   switchRotor.add(keyBlade, keyFob);
-  switchGroup.add(switchPad, switchBase, switchRotor);
+  switchGroup.add(switchBase, switchRotor);
   registerPart(
     'switch',
     switchGroup,
     'Key Switch',
-    new THREE.Vector3(-1.05, 1.14, 0.44),
-    new THREE.Vector3(-1.05, 0.92, 0.44),
-    [switchPad, switchBase, keyBlade, keyFob]
+    new THREE.Vector3(-0.56, deckY + 0.9, baseZ + 0.28),
+    new THREE.Vector3(-0.54, deckY + 0.72, baseZ + 0.12),
+    [switchBase, keyBlade, keyFob]
   );
 
-  // 3. Main Battery Connector (-0.18, -0.02)
+  // 3. Main Battery Connector sticking out of floorboard bay (+Z side toward mechanic)
   const batConnGroup = new THREE.Group();
-  const batSocket = new THREE.Mesh(new RoundedBoxGeometry(0.08, 0.09, 0.1, 2, 0.01), frameSteelMat);
-  batSocket.position.set(-0.28, 0.92, -0.02);
+  const batSocket = new THREE.Mesh(new RoundedBoxGeometry(0.08, 0.075, 0.07, 2, 0.008), darkTrimMat);
+  batSocket.position.set(-0.08, deckY + 0.24, baseZ + 0.17);
   const batPlug = new THREE.Mesh(
-    new RoundedBoxGeometry(0.14, 0.08, 0.11, 2, 0.012),
+    new RoundedBoxGeometry(0.095, 0.07, 0.11, 2, 0.01),
     new THREE.MeshStandardMaterial({ color: '#ea580c', roughness: 0.35 })
   );
-  batPlug.position.set(-0.16, 0.92, -0.02);
+  batPlug.position.set(-0.08, deckY + 0.24, baseZ + 0.24);
   batPlug.castShadow = true;
   batConnGroup.add(batSocket, batPlug);
   registerPart(
     'battery_connector',
     batConnGroup,
     'Battery Plug',
-    new THREE.Vector3(-0.18, 1.15, -0.02),
-    new THREE.Vector3(-0.18, 0.92, -0.02),
+    new THREE.Vector3(-0.08, deckY + 0.44, baseZ + 0.26),
+    new THREE.Vector3(-0.08, deckY + 0.24, baseZ + 0.24),
     [batPlug, batSocket]
   );
 
-  // 4. Charger connector trap (-1.18, -0.38)
+  // 4. Charger Brick on lift/floor + Blue Plug into Ola rear charge port
   const chargerGroup = new THREE.Group();
   const chargerBrick = new THREE.Mesh(
-    new RoundedBoxGeometry(0.24, 0.11, 0.17, 3, 0.014),
+    new RoundedBoxGeometry(0.24, 0.1, 0.16, 3, 0.012),
     new THREE.MeshStandardMaterial({ color: '#0369a1', roughness: 0.4, metalness: 0.15 })
   );
-  chargerBrick.position.set(-1.18, 0.91, -0.4);
+  chargerBrick.position.set(0.9, deckY + 0.08, baseZ + 0.28);
   chargerBrick.castShadow = true;
   const chargerLed = new THREE.Mesh(
-    new THREE.SphereGeometry(0.016, 12, 12),
+    new THREE.SphereGeometry(0.015, 12, 12),
     new THREE.MeshBasicMaterial({ color: '#ef4444' })
   );
-  chargerLed.position.set(-1.1, 0.97, -0.36);
+  chargerLed.position.set(0.96, deckY + 0.135, baseZ + 0.31);
   const chargerPlug = new THREE.Mesh(
-    new RoundedBoxGeometry(0.1, 0.075, 0.09, 2, 0.01),
+    new RoundedBoxGeometry(0.085, 0.065, 0.09, 2, 0.01),
     new THREE.MeshStandardMaterial({ color: '#38bdf8', roughness: 0.35 })
   );
-  chargerPlug.position.set(-0.98, 0.94, -0.22);
+  chargerPlug.position.set(0.68, deckY + 0.4, baseZ + 0.22);
   const chargerCord = makeTube(
     [
-      new THREE.Vector3(-1.12, 0.91, -0.34),
-      new THREE.Vector3(-1.05, 0.89, -0.28),
-      new THREE.Vector3(-0.98, 0.93, -0.22),
+      new THREE.Vector3(0.9, deckY + 0.1, baseZ + 0.24),
+      new THREE.Vector3(0.84, deckY + 0.22, baseZ + 0.28),
+      new THREE.Vector3(0.74, deckY + 0.34, baseZ + 0.25),
     ],
-    0.013,
+    0.012,
     '#0284c7'
   );
   chargerGroup.add(chargerBrick, chargerLed, chargerPlug, chargerCord);
@@ -547,119 +397,119 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
     'charger_connector',
     chargerGroup,
     'Charger Feed',
-    new THREE.Vector3(-1.18, 1.15, -0.4),
-    new THREE.Vector3(-1.08, 0.94, -0.32),
+    new THREE.Vector3(0.86, deckY + 0.58, baseZ + 0.34),
+    new THREE.Vector3(0.72, deckY + 0.38, baseZ + 0.24),
     [chargerBrick, chargerPlug, chargerCord]
   );
 
-  // 5. LOTO Lockout device in dedicated front-center tray (-0.18, +0.46)
+  // 5. LOTO Lock in yellow tray on Diagnostic Cart (x=0.14, y=0.78, z=0.68); snaps onto Battery Plug when fitted
   const lotoTray = new THREE.Mesh(
-    new RoundedBoxGeometry(0.24, 0.022, 0.22, 2, 0.006),
+    new RoundedBoxGeometry(0.22, 0.02, 0.2, 2, 0.006),
     new THREE.MeshStandardMaterial({ color: '#eab308', roughness: 0.55 })
   );
-  lotoTray.position.set(-0.18, 0.865, 0.46);
+  lotoTray.position.set(0.1, 0.782, 0.68);
   worldGroup.add(lotoTray);
 
   const lockGroup = new THREE.Group();
   const lockClamp = new THREE.Group();
   const lockBody = new THREE.Mesh(
-    new RoundedBoxGeometry(0.16, 0.11, 0.14, 3, 0.014),
+    new RoundedBoxGeometry(0.14, 0.1, 0.13, 3, 0.012),
     new THREE.MeshStandardMaterial({ color: '#dc2626', roughness: 0.35 })
   );
   lockBody.castShadow = true;
-  const lockShackle = new THREE.Mesh(new THREE.TorusGeometry(0.04, 0.01, 10, 20, Math.PI), metalMat);
-  lockShackle.position.y = 0.06;
+  const lockShackle = new THREE.Mesh(new THREE.TorusGeometry(0.038, 0.01, 10, 20, Math.PI), alloyMat);
+  lockShackle.position.y = 0.055;
   lockClamp.add(lockBody, lockShackle);
-  lockClamp.position.set(-0.18, 0.925, 0.46);
+  lockClamp.position.set(0.1, 0.84, 0.68);
   lockGroup.add(lockClamp);
   registerPart(
     'lock',
     lockGroup,
     'LOTO Lock',
-    new THREE.Vector3(-0.18, 1.12, 0.46),
-    new THREE.Vector3(-0.18, 0.93, 0.46),
+    new THREE.Vector3(0.1, 1.03, 0.68),
+    new THREE.Vector3(0.1, 0.84, 0.68),
     [lockBody, lockShackle]
   );
 
-  // 6. Tilted Digital Multimeter + Animated Probes (+0.44, +0.34)
+  // 6. Tilted Multimeter + Probes on Diagnostic Cart (x=0.45, y=0.83, z=0.68)
   const meterGroup = new THREE.Group();
   const meterStand = new THREE.Group();
-  meterStand.position.set(0.44, 0.91, 0.34);
-  meterStand.rotation.x = -0.32;
+  meterStand.position.set(0.45, 0.825, 0.68);
+  meterStand.rotation.x = -0.35;
   const meterBody = new THREE.Mesh(
-    new RoundedBoxGeometry(0.24, 0.06, 0.34, 3, 0.014),
+    new RoundedBoxGeometry(0.22, 0.055, 0.31, 3, 0.012),
     new THREE.MeshStandardMaterial({ color: '#eab308', roughness: 0.42 })
   );
   meterBody.castShadow = true;
   const meterScreen = makeMeterScreen(maxAnisotropy);
   drawMeterScreen(meterScreen, '---');
   const screenMesh = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.18, 0.095),
+    new THREE.PlaneGeometry(0.165, 0.088),
     new THREE.MeshBasicMaterial({ map: meterScreen.texture })
   );
   screenMesh.rotation.x = -Math.PI / 2;
-  screenMesh.position.set(0, 0.032, -0.075);
-  const meterDial = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.046, 0.02, 20), frameSteelMat);
-  meterDial.position.set(0, 0.036, 0.04);
+  screenMesh.position.set(0, 0.03, -0.07);
+  const meterDial = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.042, 0.018, 20), darkTrimMat);
+  meterDial.position.set(0, 0.033, 0.04);
   meterStand.add(meterBody, screenMesh, meterDial);
   meterGroup.add(meterStand);
   registerPart(
     'meter',
     meterGroup,
     'Multimeter',
-    new THREE.Vector3(0.44, 1.16, 0.34),
-    new THREE.Vector3(0.44, 0.92, 0.34),
+    new THREE.Vector3(0.45, 1.06, 0.68),
+    new THREE.Vector3(0.45, 0.83, 0.68),
     [meterBody, meterDial]
   );
 
   function makeProbe(color, x) {
     const g = new THREE.Group();
     const handle = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.015, 0.018, 0.14, 12),
+      new THREE.CylinderGeometry(0.014, 0.016, 0.13, 12),
       new THREE.MeshStandardMaterial({ color, roughness: 0.4 })
     );
     handle.rotation.x = Math.PI / 2;
-    const tip = new THREE.Mesh(new THREE.CylinderGeometry(0.002, 0.005, 0.06, 10), metalMat);
+    const tip = new THREE.Mesh(new THREE.CylinderGeometry(0.002, 0.005, 0.055, 10), alloyMat);
     tip.rotation.x = Math.PI / 2;
-    tip.position.z = -0.095;
+    tip.position.z = -0.09;
     g.add(handle, tip);
-    g.position.set(x, 0.88, 0.34);
+    g.position.set(x, 0.79, 0.68);
     worldGroup.add(g);
     return g;
   }
-  const probeRestRed = new THREE.Vector3(0.62, 0.88, 0.34);
-  const probeRestBlack = new THREE.Vector3(0.68, 0.88, 0.34);
+  const probeRestRed = new THREE.Vector3(0.61, 0.79, 0.68);
+  const probeRestBlack = new THREE.Vector3(0.66, 0.79, 0.68);
   const redProbe = makeProbe('#ef4444', probeRestRed.x);
   const blackProbe = makeProbe('#1e293b', probeRestBlack.x);
 
-  // 7. Known 54V Proving Unit (+0.48, -0.44)
+  // 7. Known 54V Proving Unit on Diagnostic Cart (x=0.84, y=0.84, z=0.66)
   const knownGroup = new THREE.Group();
   const knownBox = new THREE.Mesh(
-    new RoundedBoxGeometry(0.26, 0.13, 0.22, 3, 0.014),
+    new RoundedBoxGeometry(0.24, 0.12, 0.2, 3, 0.012),
     new THREE.MeshStandardMaterial({ color: '#5b21b6', roughness: 0.4 })
   );
-  knownBox.position.set(0.48, 0.92, -0.44);
+  knownBox.position.set(0.84, 0.835, 0.66);
   knownBox.castShadow = true;
   const knownPlate = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.22, 0.14),
+    new THREE.PlaneGeometry(0.2, 0.13),
     new THREE.MeshBasicMaterial({ map: makeDecalTexture('PROVING UNIT', '54V LIVE', '#3b0764', '#a855f7', maxAnisotropy) })
   );
   knownPlate.rotation.x = -Math.PI / 2;
-  knownPlate.position.set(0.48, 0.987, -0.44);
+  knownPlate.position.set(0.84, 0.897, 0.66);
   knownGroup.add(knownBox, knownPlate);
   registerPart(
     'known_source',
     knownGroup,
     'Known Source (54V)',
-    new THREE.Vector3(0.48, 1.16, -0.44),
-    new THREE.Vector3(0.48, 0.96, -0.44),
+    new THREE.Vector3(0.84, 1.06, 0.66),
+    new THREE.Vector3(0.84, 0.86, 0.66),
     [knownBox]
   );
 
-  // 8. Controller Work Point (+1.06, -0.04)
+  // 8. Controller Work Point exposed under Ola's open seat
   const workGroup = new THREE.Group();
-  const workBase = new THREE.Mesh(new RoundedBoxGeometry(0.36, 0.14, 0.28, 3, 0.016), frameSteelMat);
-  workBase.position.set(1.06, 0.92, -0.04);
+  const workBase = new THREE.Mesh(new RoundedBoxGeometry(0.28, 0.1, 0.22, 3, 0.014), darkTrimMat);
+  workBase.position.set(0.36, deckY + 0.54, baseZ);
   workBase.castShadow = true;
   const termMat = new THREE.MeshStandardMaterial({
     color: '#d97706',
@@ -667,23 +517,23 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
     metalness: 0.9,
     roughness: 0.22,
   });
-  const termPos = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.055, 16), termMat);
-  termPos.position.set(1.0, 1.01, -0.04);
+  const termPos = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.045, 16), termMat);
+  termPos.position.set(0.31, deckY + 0.6, baseZ + 0.03);
   const termNeg = termPos.clone();
-  termNeg.position.set(1.12, 1.01, -0.04);
+  termNeg.position.set(0.41, deckY + 0.6, baseZ + 0.03);
   workGroup.add(workBase, termPos, termNeg);
   registerPart(
     'work_point',
     workGroup,
     'Work Point',
-    new THREE.Vector3(1.06, 1.2, -0.04),
-    new THREE.Vector3(1.06, 0.98, -0.04),
+    new THREE.Vector3(0.36, deckY + 0.82, baseZ + 0.06),
+    new THREE.Vector3(0.36, deckY + 0.58, baseZ),
     [workBase, termPos, termNeg]
   );
 
   // Verstraete-compliant non-tinting scaffolds
   const hintRing = new THREE.Mesh(
-    new THREE.TorusGeometry(0.18, 0.012, 12, 36),
+    new THREE.TorusGeometry(0.16, 0.011, 12, 36),
     new THREE.MeshBasicMaterial({ color: '#f59e0b' })
   );
   hintRing.rotation.x = Math.PI / 2;
@@ -691,47 +541,47 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
   worldGroup.add(hintRing);
 
   const hoverRing = new THREE.Mesh(
-    new THREE.TorusGeometry(0.16, 0.008, 10, 32),
+    new THREE.TorusGeometry(0.14, 0.008, 10, 32),
     new THREE.MeshBasicMaterial({ color: '#38bdf8' })
   );
   hoverRing.rotation.x = Math.PI / 2;
   hoverRing.visible = false;
   worldGroup.add(hoverRing);
 
-  const hintSpot = new THREE.SpotLight(0xfef08a, 3.5, 2.4, Math.PI / 7, 0.5);
-  hintSpot.position.set(0, 2.1, 0);
+  const hintSpot = new THREE.SpotLight(0xfef08a, 4.0, 2.8, Math.PI / 7, 0.5);
+  hintSpot.position.set(0, 2.5, 0);
   hintSpot.visible = false;
   worldGroup.add(hintSpot, hintSpot.target);
 
   const hintArrow = new THREE.Group();
   const arrowHead = new THREE.Mesh(
-    new THREE.ConeGeometry(0.05, 0.11, 16),
+    new THREE.ConeGeometry(0.048, 0.1, 16),
     new THREE.MeshStandardMaterial({ color: '#facc15', emissive: '#ca8a04', emissiveIntensity: 0.7 })
   );
   arrowHead.rotation.x = Math.PI;
   const arrowShaft = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.016, 0.016, 0.11, 12),
+    new THREE.CylinderGeometry(0.015, 0.015, 0.1, 12),
     new THREE.MeshStandardMaterial({ color: '#facc15', emissive: '#ca8a04', emissiveIntensity: 0.7 })
   );
-  arrowShaft.position.y = 0.1;
+  arrowShaft.position.y = 0.095;
   hintArrow.add(arrowHead, arrowShaft);
   hintArrow.visible = false;
   worldGroup.add(hintArrow);
 
-  // Arc-flash spark particles + flash light + AutoVRse hazard contour ring
+  // Arc-flash sparks + AutoVRse hazard contour ring
   const sparkCount = 26;
   const sparkMat = new THREE.MeshBasicMaterial({ color: '#fde047' });
   const sparkMeshes = [];
   const sparkVel = [];
   for (let i = 0; i < sparkCount; i++) {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.022, 0.022), sparkMat);
+    const m = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.02, 0.02), sparkMat);
     m.visible = false;
     worldGroup.add(m);
     sparkMeshes.push(m);
     sparkVel.push(new THREE.Vector3());
   }
-  const sparkLight = new THREE.PointLight(0x60a5fa, 0, 2.6);
-  sparkLight.position.set(1.06, 1.12, -0.04);
+  const sparkLight = new THREE.PointLight(0x60a5fa, 0, 2.8);
+  sparkLight.position.set(0.36, deckY + 0.68, baseZ);
   worldGroup.add(sparkLight);
   let sparkLife = 0;
 
@@ -742,17 +592,17 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
   let lastActionKey = null;
 
   const hazardContour = new THREE.Mesh(
-    new THREE.RingGeometry(0.28, 0.36, 40),
-    new THREE.MeshBasicMaterial({ color: '#ef4444', side: THREE.DoubleSide, transparent: true, opacity: 0.75 })
+    new THREE.RingGeometry(0.24, 0.31, 40),
+    new THREE.MeshBasicMaterial({ color: '#ef4444', side: THREE.DoubleSide, transparent: true, opacity: 0.78 })
   );
   hazardContour.rotation.x = -Math.PI / 2;
-  hazardContour.position.set(1.06, 0.86, -0.04);
+  hazardContour.position.set(0.36, deckY + 0.5, baseZ);
   hazardContour.visible = false;
   worldGroup.add(hazardContour);
 
   // Spatial 3D board for XR mode
   const spatialBoard = makeSpatialBoard(maxAnisotropy);
-  spatialBoard.mesh.position.set(0, 1.54, -0.7);
+  spatialBoard.mesh.position.set(0, 1.82, -0.78);
   spatialBoard.mesh.visible = false;
   worldGroup.add(spatialBoard.mesh);
 
@@ -784,7 +634,7 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
   renderer.xr.addEventListener('sessionstart', () => {
     roomGroup.visible = false;
     spatialBoard.mesh.visible = true;
-    worldGroup.position.set(0, -0.32, -1.35);
+    worldGroup.position.set(0, -0.15, -1.55);
   });
   renderer.xr.addEventListener('sessionend', () => {
     roomGroup.visible = true;
@@ -797,8 +647,8 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
   let probeAnim = 0;
   let probeTarget = new THREE.Vector3();
   let camTween = null;
-  let plugTargetX = -0.16;
-  let chargerTargetX = -0.98;
+  let plugTargetZ = baseZ + 0.24;
+  let chargerTargetZ = baseZ + 0.22;
 
   const raycaster = new THREE.Raycaster();
   const pointer = new THREE.Vector2();
@@ -843,7 +693,7 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
     for (let i = 0; i < sparkCount; i++) {
       const m = sparkMeshes[i];
       m.visible = true;
-      m.position.set(1.06, 1.03, -0.04);
+      m.position.set(0.36, deckY + 0.62, baseZ);
       sparkVel[i].set((Math.random() - 0.5) * 1.9, 0.8 + Math.random() * 1.5, (Math.random() - 0.5) * 1.9);
     }
   }
@@ -941,7 +791,7 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
         triggerHazardFlash();
       } else if (view.wrongActions > prevView.wrongActions && lastActionKey && anchors[lastActionKey]) {
         const errPos = anchors[lastActionKey];
-        errorBadge.position.set(errPos.x, errPos.y + 0.3, errPos.z);
+        errorBadge.position.set(errPos.x, errPos.y + 0.28, errPos.z);
         errorBadge.visible = true;
         errorBadgeLife = 1.3;
       } else if (
@@ -962,23 +812,25 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
     drawMeterScreen(meterScreen, view.meterReading);
     drawSpatialBoard(spatialBoard, view);
 
-    switchRotor.rotation.z = view.switchOff ? Math.PI / 2.3 : 0;
+    // Ignition key rotation
+    switchRotor.rotation.x = view.switchOff ? Math.PI / 2.4 : 0;
     keyFob.material.color.set(view.switchOff ? '#f59e0b' : '#22c55e');
 
-    plugTargetX = view.batteryUnplugged ? 0.06 : -0.16;
+    // Battery plug & charger unplug outward along +Z toward mechanic
+    plugTargetZ = view.batteryUnplugged ? baseZ + 0.38 : baseZ + 0.24;
     chargerGroup.visible = Boolean(view.chargerConnected || view.trap === 'charger');
-    chargerTargetX = view.chargerConnected ? -0.98 : -1.16;
+    chargerTargetZ = view.chargerConnected ? baseZ + 0.22 : baseZ + 0.4;
     chargerLed.material.color.set(view.chargerConnected ? '#ef4444' : '#475569');
 
     if (view.lockFitted) {
-      lockClamp.position.set(0.06, 0.935, -0.02);
-      anchors.lock.set(0.06, 0.935, -0.02);
-      labelControllers.lock.sprite.position.set(0.06, 1.16, 0.12);
+      lockClamp.position.set(-0.08, deckY + 0.25, baseZ + 0.38);
+      anchors.lock.set(-0.08, deckY + 0.25, baseZ + 0.38);
+      labelControllers.lock.sprite.position.set(-0.08, deckY + 0.48, baseZ + 0.46);
       lockBody.material.color.set(view.lockClosed ? '#16a34a' : '#dc2626');
     } else {
-      lockClamp.position.set(-0.18, 0.925, 0.46);
-      anchors.lock.set(-0.18, 0.93, 0.46);
-      labelControllers.lock.sprite.position.set(-0.18, 1.12, 0.46);
+      lockClamp.position.set(0.1, 0.84, 0.68);
+      anchors.lock.set(0.1, 0.84, 0.68);
+      labelControllers.lock.sprite.position.set(0.1, 1.03, 0.68);
       lockBody.material.color.set('#dc2626');
     }
 
@@ -1021,14 +873,14 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
       fpsFrames = 0;
     }
 
-    batPlug.position.x += (plugTargetX - batPlug.position.x) * Math.min(1, dt * 10);
-    chargerPlug.position.x += (chargerTargetX - chargerPlug.position.x) * Math.min(1, dt * 10);
+    batPlug.position.z += (plugTargetZ - batPlug.position.z) * Math.min(1, dt * 10);
+    chargerPlug.position.z += (chargerTargetZ - chargerPlug.position.z) * Math.min(1, dt * 10);
 
     if (probeAnim > 0) {
       probeAnim = Math.max(0, probeAnim - dt);
       const lift = Math.sin((probeAnim / 0.85) * Math.PI);
-      redProbe.position.lerpVectors(probeRestRed, new THREE.Vector3(probeTarget.x - 0.04, probeTarget.y + 0.08, probeTarget.z + 0.1), lift);
-      blackProbe.position.lerpVectors(probeRestBlack, new THREE.Vector3(probeTarget.x + 0.04, probeTarget.y + 0.08, probeTarget.z + 0.1), lift);
+      redProbe.position.lerpVectors(probeRestRed, new THREE.Vector3(probeTarget.x - 0.04, probeTarget.y + 0.08, probeTarget.z + 0.06), lift);
+      blackProbe.position.lerpVectors(probeRestBlack, new THREE.Vector3(probeTarget.x + 0.04, probeTarget.y + 0.08, probeTarget.z + 0.06), lift);
     } else {
       redProbe.position.copy(probeRestRed);
       blackProbe.position.copy(probeRestBlack);
@@ -1054,12 +906,12 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
     const hintPos = hintKey ? anchors[hintKey] : null;
     if (hintPos) {
       hintRing.visible = true;
-      hintRing.position.set(hintPos.x, 0.862, hintPos.z);
+      hintRing.position.set(hintPos.x, hintPos.y - 0.04, hintPos.z);
       const pulse = 1 + 0.12 * Math.sin(t * 6);
       hintRing.scale.set(pulse, pulse, 1);
 
       hintSpot.visible = true;
-      hintSpot.position.set(hintPos.x, 2.0, hintPos.z);
+      hintSpot.position.set(hintPos.x, 2.3, hintPos.z);
       hintSpot.target.position.copy(hintPos);
       hintSpot.target.updateMatrixWorld();
     } else {
@@ -1069,7 +921,7 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
 
     if (currentView && currentView.hintLevel >= 2 && hintPos) {
       hintArrow.visible = true;
-      hintArrow.position.set(hintPos.x, hintPos.y + 0.34 + Math.sin(t * 5) * 0.04, hintPos.z);
+      hintArrow.position.set(hintPos.x, hintPos.y + 0.28 + Math.sin(t * 5) * 0.04, hintPos.z);
       hintArrow.rotation.z = hintKey === 'switch' ? Math.sin(t * 4) * 0.35 : 0;
     } else {
       hintArrow.visible = false;
@@ -1078,7 +930,7 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
     const hoverPos = hoveredKey ? anchors[hoveredKey] : null;
     if (hoverPos && resolveAction(hoveredKey)) {
       hoverRing.visible = true;
-      hoverRing.position.set(hoverPos.x, 0.86, hoverPos.z);
+      hoverRing.position.set(hoverPos.x, hoverPos.y - 0.04, hoverPos.z);
     } else {
       hoverRing.visible = false;
     }
