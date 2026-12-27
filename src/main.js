@@ -36,36 +36,40 @@ function handleRequestHint() {
   }
 }
 
-hud = createHud(hudRoot, {
-  onAction: handleAction,
-  onStartRound: handleStartRound,
-  onRequestHint: handleRequestHint,
-  onCameraPreset: (preset) => workbench.setCameraPreset(preset),
-  onToggleVoice: () => setVoiceEnabled(!isVoiceEnabled()),
-  onToggleBlueprint: (enabled) => workbench.setBlueprintMode(enabled),
-  onSelectVariant: (variant) => workbench.setScooterVariant(variant),
-  onFocusPart: (key) => workbench.focusComponent(key),
-  onDropTools: () => workbench.dropTools(),
-});
+async function boot() {
+  hud = createHud(hudRoot, {
+    onAction: handleAction,
+    onStartRound: handleStartRound,
+    onRequestHint: handleRequestHint,
+    onCameraPreset: (preset) => workbench.setCameraPreset(preset),
+    onToggleVoice: () => setVoiceEnabled(!isVoiceEnabled()),
+    onToggleBlueprint: (enabled) => workbench.setBlueprintMode(enabled),
+    onSelectVariant: (variant) => workbench.setScooterVariant(variant),
+    onFocusPart: (key) => workbench.focusComponent(key),
+    onDropTools: () => workbench.dropTools(),
+  });
 
-workbench = createWorkbench(canvas, hud.getXrMount(), {
-  onAction: handleAction,
-  onHover: (info) => hud.setHoverInfo(info),
-  onRequestHint: handleRequestHint,
-  onStartRound: handleStartRound,
-});
+  workbench = await createWorkbench(canvas, hud.getXrMount(), {
+    onAction: handleAction,
+    onHover: (info) => hud.setHoverInfo(info),
+    onRequestHint: handleRequestHint,
+    onStartRound: handleStartRound,
+  });
 
-handleStartRound('practice', 'charger');
+  handleStartRound('practice', 'charger');
 
-setInterval(() => {
-  const view = tick(1);
-  // Verstraete et al. (2025): fade level-1 auto-push on steps mastered in prior rounds
-  if (view.mode === 'practice' && view.hintLevel === 1 && view.expectedAction) {
-    const mastered = getMasteredSteps();
-    if (mastered[view.expectedAction]) {
-      sync({ ...view, hintLevel: 0, hintTarget: null }, { speak: false });
-      return;
+  setInterval(() => {
+    const view = tick(1);
+    // Verstraete et al. (2025): fade level-1 auto-push on steps mastered in prior rounds
+    if (view.mode === 'practice' && view.hintLevel === 1 && view.expectedAction) {
+      const mastered = getMasteredSteps();
+      if (mastered[view.expectedAction]) {
+        sync({ ...view, hintLevel: 0, hintTarget: null }, { speak: false });
+        return;
+      }
     }
-  }
-  sync(view, { speak: view.hintLevel > (lastSyncedView?.hintLevel || 0) });
-}, 1000);
+    sync(view, { speak: view.hintLevel > (lastSyncedView?.hintLevel || 0) });
+  }, 1000);
+}
+
+boot();
