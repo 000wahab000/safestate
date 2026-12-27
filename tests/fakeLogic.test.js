@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { ACTIONS } from '../src/scene/actions.js';
-import { startRound, doAction, tick } from '../src/scene/fakeLogic.js';
+import { startRound, doAction, tick, requestHint } from '../src/scene/fakeLogic.js';
 
 describe('fakeLogic Person B contract', () => {
   it('completes the happy path and returns SAFE', () => {
@@ -97,9 +97,17 @@ describe('fakeLogic Person B contract', () => {
     expect(view.batteryUnplugged).toBe(false);
     expect(view.hintLevel).toBe(1);
 
+    // Practice pull hint advances level without forcing timer
+    view = startRound('practice', 'none');
+    view = requestHint();
+    expect(view.hintLevel).toBe(1);
+    view = requestHint();
+    expect(view.hintLevel).toBe(2);
+
     // Test mode suppresses hints even after 25s and wrong actions
     view = startRound('test', 'charger');
     tick(25);
+    requestHint();
     view = doAction(ACTIONS.UNPLUG_BATTERY);
     expect(view.wrongActions).toBe(1);
     expect(view.hintLevel).toBe(0);

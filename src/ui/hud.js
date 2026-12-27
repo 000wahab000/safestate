@@ -1,4 +1,5 @@
 import { ACTIONS } from '../scene/actions.js';
+import { classifyFailure, computeVRTSS, getMasteredSteps, saveAttempt, updateMastery } from './assessment.js';
 
 const ACTION_BUTTONS = [
   { action: ACTIONS.SWITCH_OFF, label: '1. Switch Off', key: 'switch' },
@@ -10,16 +11,23 @@ const ACTION_BUTTONS = [
   { action: ACTIONS.TEST_WORK_POINT, label: '5. Test Work Point', key: 'work_point' },
 ];
 
-export function createHud(root, { onAction, onStartRound }) {
+export function createHud(root, { onAction, onStartRound, onRequestHint, onCameraPreset }) {
   let activeMode = 'practice';
   let activeTrap = 'charger';
   let lastView = null;
+  let lastDwellKey = null;
+  let lastClickedKey = null;
+  let recordedRoundKey = null;
+  let historyCache = [];
+  let lastScore = null;
 
   root.innerHTML = `
+    <div id="hazard-vignette" class="hazard-vignette"></div>
+
     <header class="topbar">
       <div class="brand">
         <strong>SafeState</strong>
-        <span>EV Scooter Battery Isolation</span>
+        <span class="badge">IND-03 XR</span>
       </div>
       <div class="controls">
         <div class="segmented" role="group" aria-label="Mode">
@@ -30,30 +38,65 @@ export function createHud(root, { onAction, onStartRound }) {
           <option value="charger">Trap: Charger Connected</option>
           <option value="none">No Trap (Happy Path)</option>
         </select>
+        <div class="segmented pov-group" role="group" aria-label="Camera views">
+          <button type="button" data-pov="overview" class="active">Overview</button>
+          <button type="button" data-pov="isolation">Battery</button>
+          <button type="button" data-pov="meter">Meter</button>
+        </div>
+        <span id="support-pill" class="stat support-pill">Assists: 0/3</span>
         <span class="stat" id="timer-stat">0s</span>
         <span class="stat" id="wrong-stat">Mistakes: 0</span>
         <button type="button" id="reset-btn" class="ghost">Reset</button>
+        <div id="xr-mount"></div>
       </div>
     </header>
 
-    <aside class="panel" aria-label="Meter and actions">
-      <div class="meter-box">
-        <span class="label">Multimeter</span>
-        <strong id="meter-value" class="meter-value">---</strong>
+    <div id="hover-tooltip" class="tooltip hidden"></div>
+
+    <section class="dock" aria-label="Workbench controls">
+      <div class="dock-left">
+        <div class="meter-pill">
+          <span class="label">Meter</span>
+          <strong id="meter-value" class="meter-value">---</strong>
+        </div>
+        <div class="status-stack">
+          <p id="status-msg" class="message"></p>
+          <p id="hint-banner" class="hint hidden"></p>
+        </div>
       </div>
-      <p id="status-msg" class="message"></p>
-      <p id="hint-banner" class="hint hidden"></p>
-      <div id="action-list" class="action-list"></div>
-      <button type="button" id="declare-btn" class="declare-btn">Safe to work</button>
-      <p class="tip">Tip: Click 3D parts on the bench or use buttons above. Drag to orbit.</p>
-    </aside>
+
+      <div class="dock-right">
+        <div id="actions-drawer" class="actions-drawer hidden"></div>
+        <button type="button" id="hint-pull-btn" class="ghost">Need Hint</button>
+        <button type="button" id="drawer-toggle" class="ghost">Actions</button>
+        <button type="button" id="declare-btn" class="declare-btn">Safe to work</button>
+      </div>
+    </section>
 
     <div id="result-modal" class="modal hidden" role="dialog" aria-modal="true">
       <div class="modal-card">
-        <div id="verdict-badge" class="verdict"></div>
-        <h2 id="grade-title"></h2>
-        <ul id="reason-list" class="reasons"></ul>
-        <div id="result-meta" class="result-meta"></div>
+        <div class="modal-tabs">
+          <button type="button" data-tab="verdict" class="active">Trainee Verdict</button>
+          <button type="button" data-tab="instructor">Instructor Competency Report</button>
+        </div>
+
+        <div id="tab-verdict" class="tab-pane">
+          <div class="verdict-row">
+            <div id="verdict-badge" class="verdict"></div>
+            <div id="vrtss-pill" class="vrtss-pill"></div>
+          </div>
+          <h2 id="grade-title"></h2>
+          <ul id="reason-list" class="reasons"></ul>
+          <div id="result-meta" class="result-meta"></div>
+        </div>
+
+        <div id="tab-instructor" class="tab-pane hidden">
+          <div id="instructor-summary" class="instructor-summary"></div>
+          <div id="skill-bars" class="skill-bars"></div>
+          <div id="progress-delta" class="progress-delta"></div>
+          <div id="timeline-box" class="timeline-box"></div>
+        </div>
+
         <div class="modal-actions">
           <button type="button" id="download-json" class="ghost">Download JSON</button>
           <button type="button" id="retry-btn" class="primary">Retry</button>
@@ -62,20 +105,34 @@ export function createHud(root, { onAction, onStartRound }) {
     </div>
   `;
 
+  const hazardVignette = root.querySelector('#hazard-vignette');
   const modeBtns = root.querySelectorAll('[data-mode]');
+  const povBtns = root.querySelectorAll('[data-pov]');
   const trapSelect = root.querySelector('#trap-select');
+  const supportPill = root.querySelector('#support-pill');
   const timerStat = root.querySelector('#timer-stat');
   const wrongStat = root.querySelector('#wrong-stat');
+  const tooltip = root.querySelector('#hover-tooltip');
   const meterValue = root.querySelector('#meter-value');
   const statusMsg = root.querySelector('#status-msg');
   const hintBanner = root.querySelector('#hint-banner');
-  const actionList = root.querySelector('#action-list');
+  const actionsDrawer = root.querySelector('#actions-drawer');
+  const hintPullBtn = root.querySelector('#hint-pull-btn');
+  const drawerToggle = root.querySelector('#drawer-toggle');
   const declareBtn = root.querySelector('#declare-btn');
   const resultModal = root.querySelector('#result-modal');
+  const tabBtns = root.querySelectorAll('[data-tab]');
+  const tabVerdict = root.querySelector('#tab-verdict');
+  const tabInstructor = root.querySelector('#tab-instructor');
   const verdictBadge = root.querySelector('#verdict-badge');
+  const vrtssPill = root.querySelector('#vrtss-pill');
   const gradeTitle = root.querySelector('#grade-title');
   const reasonList = root.querySelector('#reason-list');
   const resultMeta = root.querySelector('#result-meta');
+  const instructorSummary = root.querySelector('#instructor-summary');
+  const skillBars = root.querySelector('#skill-bars');
+  const progressDelta = root.querySelector('#progress-delta');
+  const timelineBox = root.querySelector('#timeline-box');
 
   for (const item of ACTION_BUTTONS) {
     const btn = document.createElement('button');
@@ -85,8 +142,11 @@ export function createHud(root, { onAction, onStartRound }) {
     btn.dataset.action = item.action;
     btn.dataset.key = item.key;
     if (item.chargerOnly) btn.dataset.chargerOnly = '1';
-    btn.addEventListener('click', () => onAction(item.action));
-    actionList.appendChild(btn);
+    btn.addEventListener('click', () => {
+      lastClickedKey = item.key;
+      onAction(item.action);
+    });
+    actionsDrawer.appendChild(btn);
   }
 
   modeBtns.forEach((btn) => {
@@ -96,30 +156,125 @@ export function createHud(root, { onAction, onStartRound }) {
     });
   });
 
+  povBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      povBtns.forEach((b) => b.classList.toggle('active', b === btn));
+      onCameraPreset(btn.dataset.pov);
+    });
+  });
+
   trapSelect.addEventListener('change', () => {
     activeTrap = trapSelect.value;
     onStartRound(activeMode, activeTrap);
   });
 
+  tabBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const target = btn.dataset.tab;
+      tabBtns.forEach((b) => b.classList.toggle('active', b === btn));
+      tabVerdict.classList.toggle('hidden', target !== 'verdict');
+      tabInstructor.classList.toggle('hidden', target !== 'instructor');
+    });
+  });
+
+  drawerToggle.addEventListener('click', () => actionsDrawer.classList.toggle('hidden'));
+  hintPullBtn.addEventListener('click', () => onRequestHint());
   root.querySelector('#reset-btn').addEventListener('click', () => onStartRound(activeMode, activeTrap));
   root.querySelector('#retry-btn').addEventListener('click', () => onStartRound(activeMode, activeTrap));
-  declareBtn.addEventListener('click', () => onAction(ACTIONS.DECLARE_SAFE));
+  declareBtn.addEventListener('click', () => {
+    lastClickedKey = 'DECLARE_SAFE';
+    onAction(ACTIONS.DECLARE_SAFE);
+  });
 
   root.querySelector('#download-json').addEventListener('click', () => {
     if (!lastView?.report) return;
-    const blob = new Blob([JSON.stringify(lastView.report, null, 2)], { type: 'application/json' });
+    const payload = {
+      ...lastView.report,
+      competency: lastScore,
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `safestate-report-${lastView.mode}.json`;
+    a.download = `safestate-competency-${lastView.mode}.json`;
     a.click();
     URL.revokeObjectURL(url);
   });
 
+  function flashHazard() {
+    hazardVignette.classList.remove('active');
+    void hazardVignette.offsetWidth;
+    hazardVignette.classList.add('active');
+  }
+
+  function setHoverInfo(info) {
+    if (!info) {
+      tooltip.classList.add('hidden');
+      return;
+    }
+    lastDwellKey = info.key;
+    tooltip.innerHTML = `<strong>${info.title}</strong><span>${info.hint}</span>`;
+    tooltip.style.left = `${Math.min(window.innerWidth - 230, info.clientX + 14)}px`;
+    tooltip.style.top = `${Math.max(70, info.clientY - 46)}px`;
+    tooltip.classList.remove('hidden');
+  }
+
+  function noteClickedObject(key) {
+    lastClickedKey = key;
+  }
+
+  function renderInstructorTab(view, score, history) {
+    const pct = (v) => `${Math.round(v * 100)}%`;
+    instructorSummary.innerHTML = `
+      <div><span>VRTSS Score</span><strong>${pct(score.vrtss)}</strong></div>
+      <div><span>Order (X)</span><strong>${pct(score.orderAccuracy)}</strong></div>
+      <div><span>Precision (Y)</span><strong>${pct(score.actionAccuracy)}</strong></div>
+      <div><span>Duration</span><strong>${view.elapsedSeconds}s</strong></div>
+    `;
+
+    const entries = [
+      ['Power Isolation', score.skills.isolation],
+      ['LOTO Lockout', score.skills.loto],
+      ['Live-Dead-Live Proof', score.skills.verification],
+      ['Hazard & Trap Catch', score.skills.hazardCatch],
+    ];
+    skillBars.innerHTML = entries
+      .map(
+        ([name, val]) => `
+        <div class="skill-row">
+          <div class="skill-head"><span>${name}</span><span>${val}%</span></div>
+          <div class="bar-track"><div class="bar-fill" style="width:${val}%"></div></div>
+        </div>`
+      )
+      .join('');
+
+    if (history.length >= 2) {
+      const first = history[0];
+      const latest = history[history.length - 1];
+      const delta = latest.vrtss - first.vrtss;
+      progressDelta.textContent = `Session progression (${history.length} runs): First VRTSS ${first.vrtss}% -> Latest ${latest.vrtss}% (${delta >= 0 ? '+' : ''}${delta}%).`;
+    } else {
+      progressDelta.textContent = 'Run another round to compare pre/post competency progression.';
+    }
+
+    const rows = (view.report?.log || [])
+      .map(
+        (e) =>
+          `<div class="log-row ${e.ok ? 'ok' : 'err'}"><span>${e.time}s</span><span>${e.action}</span><span>${e.ok ? 'OK' : 'ERR'}</span></div>`
+      )
+      .join('');
+    timelineBox.innerHTML = rows || '<div class="log-row">No actions recorded.</div>';
+  }
+
   function render(view) {
+    const prev = lastView;
     lastView = view;
     activeMode = view.mode;
     activeTrap = view.trap;
+
+    if (prev && ((view.done && view.verdict === 'NOT_SAFE') || (view.testedWork && !prev.testedWork && view.voltage > 0))) {
+      flashHazard();
+    }
 
     modeBtns.forEach((btn) => btn.classList.toggle('active', btn.dataset.mode === view.mode));
     trapSelect.value = view.trap;
@@ -127,30 +282,60 @@ export function createHud(root, { onAction, onStartRound }) {
     wrongStat.textContent = `Mistakes: ${view.wrongActions}`;
     meterValue.textContent = view.meterReading;
     meterValue.dataset.live = view.voltage && view.voltage > 0 ? '1' : '0';
-    statusMsg.textContent = view.message;
+
+    const mastered = getMasteredSteps();
+    const isStepMastered = Boolean(view.expectedAction && mastered[view.expectedAction]);
+    if (view.mode === 'test') {
+      supportPill.textContent = 'Test: 0 Assists';
+    } else if (isStepMastered && view.hintLevel === 0) {
+      supportPill.textContent = 'Mastered Step';
+    } else {
+      supportPill.textContent = `Assists: ${view.hintLevel}/3`;
+    }
+    hintPullBtn.classList.toggle('hidden', view.mode !== 'practice' || view.done);
+
+    if (view.wrongActions > 0 && prev && view.wrongActions > prev.wrongActions) {
+      const failureType = classifyFailure({
+        wrongActions: view.wrongActions,
+        clickedKey: lastClickedKey,
+        dwellKey: lastDwellKey,
+        hintTarget: view.hintTarget,
+      });
+      statusMsg.textContent = `[${failureType}] ${view.message}`;
+    } else {
+      statusMsg.textContent = view.message;
+    }
 
     if (view.hintLevel >= 3 && view.hintText) {
-      hintBanner.textContent = `Hint: ${view.hintText}`;
+      hintBanner.textContent = `Adaptive Hint: ${view.hintText}`;
       hintBanner.classList.remove('hidden');
     } else {
       hintBanner.classList.add('hidden');
     }
 
-    actionList.querySelectorAll('.action-btn').forEach((btn) => {
+    actionsDrawer.querySelectorAll('.action-btn').forEach((btn) => {
       if (btn.dataset.chargerOnly) {
         btn.classList.toggle('hidden', view.trap !== 'charger');
       }
-      const isHinted = view.hintLevel >= 1 && view.hintTarget === btn.dataset.key;
-      btn.classList.toggle('hinted', isHinted);
+      btn.classList.toggle('hinted', view.hintLevel >= 1 && view.hintTarget === btn.dataset.key);
     });
-
     declareBtn.classList.toggle('hinted', view.hintLevel >= 1 && view.hintTarget === 'DECLARE_SAFE');
 
     if (view.done) {
+      const roundKey = `${view.elapsedSeconds}-${view.verdict}-${view.report?.log?.length || 0}`;
+      if (recordedRoundKey !== roundKey) {
+        recordedRoundKey = roundKey;
+        lastScore = computeVRTSS(view.report);
+        updateMastery(view.report);
+        historyCache = saveAttempt(view.report, lastScore);
+        tabBtns[0].click();
+      }
+
       resultModal.classList.remove('hidden');
       const isSafe = view.verdict === 'SAFE';
       verdictBadge.textContent = isSafe ? 'SAFE TO WORK' : 'NOT SAFE';
       verdictBadge.className = `verdict ${isSafe ? 'safe' : 'unsafe'}`;
+      vrtssPill.textContent = `VRTSS ${Math.round(lastScore.vrtss * 100)}%`;
       gradeTitle.textContent = view.grade || '';
       reasonList.innerHTML = '';
       const items = view.reasons.length ? view.reasons : ['Zero energy verified with Live-Dead-Live check and lockout closed.'];
@@ -160,10 +345,17 @@ export function createHud(root, { onAction, onStartRound }) {
         reasonList.appendChild(li);
       }
       resultMeta.textContent = `Mode: ${view.mode} | Trap: ${view.trap} | Time: ${view.elapsedSeconds}s | Mistakes: ${view.wrongActions}`;
+      renderInstructorTab(view, lastScore, historyCache);
     } else {
+      recordedRoundKey = null;
       resultModal.classList.add('hidden');
     }
   }
 
-  return { render };
+  return {
+    render,
+    setHoverInfo,
+    noteClickedObject,
+    getXrMount: () => root.querySelector('#xr-mount'),
+  };
 }

@@ -8,3 +8,18 @@ export const ACTIONS = Object.freeze({
   TEST_WORK_POINT: 'TEST_WORK_POINT',
   DECLARE_SAFE: 'DECLARE_SAFE',
 });
+
+export function getExpectedSequence(trap = 'none') {
+  const seq = [ACTIONS.SWITCH_OFF];
+  if (trap === 'charger') seq.push(ACTIONS.UNPLUG_CHARGER);
+  seq.push(
+    ACTIONS.UNPLUG_BATTERY,
+    ACTIONS.FIT_LOCK,
+    ACTIONS.CHECK_LOCK,
+    ACTIONS.CHECK_KNOWN_SOURCE,
+    ACTIONS.TEST_WORK_POINT,
+    ACTIONS.CHECK_KNOWN_SOURCE,
+    ACTIONS.DECLARE_SAFE
+  );
+  return seq;
+}

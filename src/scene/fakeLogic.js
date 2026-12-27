@@ -9,30 +9,54 @@ let state = null;
 
 function nextHintSpec(s) {
   if (!s.switchOff) {
-    return { target: 'switch', text: 'Turn the key switch OFF first.' };
+    return { target: 'switch', expectedAction: ACTIONS.SWITCH_OFF, text: 'Turn the key switch OFF first.' };
   }
   if (s.chargerConnected) {
-    return { target: 'charger_connector', text: 'Unplug the charger cable so it cannot feed power.' };
+    return {
+      target: 'charger_connector',
+      expectedAction: ACTIONS.UNPLUG_CHARGER,
+      text: 'Unplug the charger cable so it cannot feed power.',
+    };
   }
   if (!s.batteryUnplugged) {
-    return { target: 'battery_connector', text: 'Unplug the main battery connector.' };
+    return {
+      target: 'battery_connector',
+      expectedAction: ACTIONS.UNPLUG_BATTERY,
+      text: 'Unplug the main battery connector.',
+    };
   }
   if (!s.lockFitted) {
-    return { target: 'lock', text: 'Fit the lockout cover over the battery connector.' };
+    return { target: 'lock', expectedAction: ACTIONS.FIT_LOCK, text: 'Fit the lockout cover over the battery connector.' };
   }
   if (!s.lockClosed) {
-    return { target: 'lock', text: 'Check the lock to verify it is closed.' };
+    return { target: 'lock', expectedAction: ACTIONS.CHECK_LOCK, text: 'Check the lock to verify it is closed.' };
   }
   if (!s.provenBefore) {
-    return { target: 'known_source', text: 'Test the meter on the Known Source first (Live).' };
+    return {
+      target: 'known_source',
+      expectedAction: ACTIONS.CHECK_KNOWN_SOURCE,
+      text: 'Test the meter on the Known Source first (Live).',
+    };
   }
   if (!s.testedWork) {
-    return { target: 'work_point', text: 'Test the Work Point with the meter (Dead).' };
+    return {
+      target: 'work_point',
+      expectedAction: ACTIONS.TEST_WORK_POINT,
+      text: 'Test the Work Point with the meter (Dead).',
+    };
   }
   if (!s.provenAfter) {
-    return { target: 'known_source', text: 'Re-test the meter on the Known Source (Live).' };
+    return {
+      target: 'known_source',
+      expectedAction: ACTIONS.CHECK_KNOWN_SOURCE,
+      text: 'Re-test the meter on the Known Source (Live).',
+    };
   }
-  return { target: 'DECLARE_SAFE', text: 'Verification complete. Press "Safe to work".' };
+  return {
+    target: 'DECLARE_SAFE',
+    expectedAction: ACTIONS.DECLARE_SAFE,
+    text: 'Verification complete. Press "Safe to work".',
+  };
 }
 
 function getFailureReasons(s) {
@@ -48,7 +72,8 @@ function getFailureReasons(s) {
 }
 
 function toView(s) {
-  const hint = s.mode === 'practice' && !s.done && s.hintLevel > 0 ? nextHintSpec(s) : null;
+  const next = nextHintSpec(s);
+  const showHint = s.mode === 'practice' && !s.done && s.hintLevel > 0;
   return {
     mode: s.mode,
     trap: s.trap,
@@ -63,8 +88,9 @@ function toView(s) {
     voltage: s.voltage,
     meterReading: s.voltage === null ? '---' : `${s.voltage.toFixed(1)} V`,
     hintLevel: s.mode === 'practice' ? s.hintLevel : 0,
-    hintTarget: hint ? hint.target : null,
-    hintText: s.mode === 'practice' && s.hintLevel >= 3 && hint ? hint.text : '',
+    hintTarget: showHint ? next.target : null,
+    hintText: showHint && s.hintLevel >= 3 ? next.text : '',
+    expectedAction: s.done ? null : next.expectedAction,
     message: s.message,
     wrongActions: s.wrongActions,
     elapsedSeconds: s.elapsedSeconds,
@@ -125,11 +151,23 @@ export function startRound(mode = 'practice', trap = 'charger') {
   return toView(state);
 }
 
+export function requestHint() {
+  if (!state) startRound();
+  const s = state;
+  if (s.done || s.mode !== 'practice') return toView(s);
+  if (s.hintLevel < 3) {
+    s.hintLevel += 1;
+    s.usedHints = true;
+  }
+  return toView(s);
+}
+
 export function doAction(name) {
   if (!state) startRound();
   const s = state;
   if (s.done) return toView(s);
 
+  const expectedAction = nextHintSpec(s).expectedAction;
   let ok = true;
 
   switch (name) {
@@ -152,7 +190,6 @@ export function doAction(name) {
         recordWrong(s, 'Charger is already disconnected.');
       } else {
         s.chargerConnected = false;
-        // Require fresh dead/live proof after removing a live feed
         s.testedWork = false;
         s.provenAfter = false;
         advanceStep(s, 'Charger connector unplugged. Re-verify zero voltage before declaring safe.');
@@ -231,6 +268,7 @@ export function doAction(name) {
       s.done = true;
       s.reasons = reasons;
       s.verdict = reasons.length === 0 ? 'SAFE' : 'NOT_SAFE';
+      ok = reasons.length === 0;
       if (s.verdict === 'NOT_SAFE') {
         s.grade = 'Needs practice';
         s.message = 'Declared safe prematurely — hazard or unverified step found.';
@@ -254,6 +292,7 @@ export function doAction(name) {
     time: s.elapsedSeconds,
     action: name,
     ok,
+    expectedAction,
     message: s.message,
   });
 
