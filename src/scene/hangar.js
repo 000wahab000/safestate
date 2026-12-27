@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { Text } from 'troika-three-text';
 
 function makeBayFloorTexture(anisotropy = 4) {
   const size = 1024;
@@ -127,13 +128,35 @@ export function buildHangarAndLift({
   );
   shutter.position.set(-1.1, 1.55, -2.91);
 
-  const wallSign = new THREE.Mesh(
-    new THREE.PlaneGeometry(2.1, 0.55),
-    new THREE.MeshBasicMaterial({
-      map: makeDecalTexture('EV SERVICE HANGAR', '54V ISOLATION BAY', '#0f172a', '#eab308', anisotropy),
-    })
+  const wallSign = new THREE.Group();
+  wallSign.position.set(2.15, 1.88, -2.91);
+  const signPlate = new THREE.Mesh(
+    new THREE.PlaneGeometry(2.1, 0.52),
+    new THREE.MeshStandardMaterial({ color: '#0f172a', roughness: 0.5 })
   );
-  wallSign.position.set(2.15, 2.02, -2.91);
+  const signHeader = new THREE.Mesh(
+    new THREE.PlaneGeometry(2.1, 0.14),
+    new THREE.MeshBasicMaterial({ color: '#eab308' })
+  );
+  signHeader.position.set(0, 0.19, 0.002);
+  const signTitle = new Text();
+  signTitle.text = 'EV SERVICE HANGAR';
+  signTitle.fontSize = 0.085;
+  signTitle.color = '#0f172a';
+  signTitle.anchorX = 'center';
+  signTitle.anchorY = 'middle';
+  signTitle.position.set(0, 0.19, 0.006);
+  signTitle.sync();
+
+  const signSub = new Text();
+  signSub.text = '54V ISOLATION BAY';
+  signSub.fontSize = 0.135;
+  signSub.color = '#f8fafc';
+  signSub.anchorX = 'center';
+  signSub.anchorY = 'middle';
+  signSub.position.set(0, -0.05, 0.006);
+  signSub.sync();
+  wallSign.add(signPlate, signHeader, signTitle, signSub);
 
   // Side hangar walls
   for (const sx of [-5.8, 5.8]) {
@@ -208,7 +231,15 @@ export function buildHangarAndLift({
   const ramp = new THREE.Mesh(new RoundedBoxGeometry(0.55, 0.03, 0.72, 2, 0.006), liftDeckMat);
   ramp.position.set(1.22, 0.26, -0.22);
   ramp.rotation.z = -0.82;
-  lift.add(baseFrame, liftDeck, ramp);
+  const liftText = new Text();
+  liftText.text = 'OLA S1 BAY · 1359 MM WB · RAPIER 3D GRAVITY';
+  liftText.fontSize = 0.042;
+  liftText.color = '#94a3b8';
+  liftText.anchorX = 'center';
+  liftText.anchorY = 'middle';
+  liftText.position.set(-0.12, 0.49, 0.21);
+  liftText.sync();
+  lift.add(baseFrame, liftDeck, ramp, liftText);
   bayGroup.add(lift);
 
   // 4. Rolling HV Diagnostic Side Cart (in front-right at x=0.45, z=0.68, top at y=0.76)

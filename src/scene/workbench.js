@@ -1,16 +1,23 @@
 import * as THREE from 'three';
-import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import CameraControls from 'camera-controls';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ARButton } from 'three/examples/jsm/webxr/ARButton.js';
 import { N8AOPass } from 'n8ao';
+import { acceleratedRaycast, computeBoundsTree, disposeBoundsTree } from 'three-mesh-bvh';
 import { ACTIONS } from './actions.js';
 import { playClick, playLockClack, playMeterBeep, playSparkZap } from './audio.js';
 import { makeBrushedMetalMap, makeEsdMatTexture } from './materials.js';
 import { buildHangarAndLift } from './hangar.js';
 import { buildOlaScooter } from './olaScooter.js';
+import { createPhysicsWorld } from './physics.js';
+
+CameraControls.install({ THREE });
+THREE.BufferGeometry.prototype.computeBoundsTree = computeBoundsTree;
+THREE.BufferGeometry.prototype.disposeBoundsTree = disposeBoundsTree;
+THREE.Mesh.prototype.raycast = acceleratedRaycast;
 
 // 3/4 eye-level mechanic camera looking into the EV Hangar & Ola scooter lift
 const CAMERA_PRESETS = {
@@ -225,13 +232,20 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
   const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.05, 45);
   camera.position.copy(CAMERA_PRESETS.overview.pos);
 
-  const controls = new OrbitControls(camera, canvas);
-  controls.target.copy(CAMERA_PRESETS.overview.target);
-  controls.enableDamping = true;
+  const controls = new CameraControls(camera, canvas);
   controls.maxPolarAngle = Math.PI * 0.485;
-  controls.minDistance = 1.15;
-  controls.maxDistance = 5.2;
-  controls.update();
+  controls.minDistance = 1.05;
+  controls.maxDistance = 5.4;
+  controls.smoothTime = 0.25;
+  controls.setLookAt(
+    CAMERA_PRESETS.overview.pos.x,
+    CAMERA_PRESETS.overview.pos.y,
+    CAMERA_PRESETS.overview.pos.z,
+    CAMERA_PRESETS.overview.target.x,
+    CAMERA_PRESETS.overview.target.y,
+    CAMERA_PRESETS.overview.target.z,
+    false
+  );
 
   // Hangar key light + cool side fill
   const keyLight = new THREE.DirectionalLight(0xfffbeb, 1.6);
@@ -612,7 +626,53 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
     xrMount.appendChild(arBtn);
   }
 
+  const wrenchGroup = new THREE.Group();
+  const wrenchShaft = new THREE.Mesh(new RoundedBoxGeometry(0.2, 0.012, 0.024, 2, 0.004), alloyMat);
+  const wrenchJaw = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.014, 16), alloyMat);
+  wrenchJaw.position.x = 0.1;
+  wrenchGroup.add(wrenchShaft, wrenchJaw);
+  wrenchGroup.position.set(0.26, 0.8, 0.56);
+  wrenchGroup.castShadow = true;
+
+  const driverGroup = new THREE.Group();
+  const driverHandle = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.016, 0.015, 0.11, 14),
+    new THREE.MeshStandardMaterial({ color: '#f97316', roughness: 0.45 })
+  );
+  driverHandle.rotation.z = Math.PI / 2;
+  driverHandle.position.x = -0.055;
+  const driverTip = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.12, 10), alloyMat);
+  driverTip.rotation.z = Math.PI / 2;
+  driverTip.position.x = 0.06;
+  driverGroup.add(driverHandle, driverTip);
+  driverGroup.position.set(0.28, 0.8, 0.78);
+  worldGroup.add(wrenchGroup, driverGroup);
+
+  const physics = createPhysicsWorld({
+    worldGroup,
+    lockClamp,
+    meterStand,
+    redProbe,
+    blackProbe,
+    wrenchMesh: wrenchGroup,
+    driverMesh: driverGroup,
+    onConductiveDrop: () => triggerHazardFlash(),
+  });
+
+  // Precompute BVH bounds trees for O(log N) triangle raycasting
+  for (const m of interactiveMeshes) {
+    if (m.geometry && !m.geometry.boundsTree) {
+      m.geometry.computeBoundsTree();
+    }
+  }
+  scooter.traverse((child) => {
+    if (child.isMesh && child.geometry && !child.geometry.boundsTree) {
+      child.geometry.computeBoundsTree();
+    }
+  });
+
   const xrRaycaster = new THREE.Raycaster();
+  xrRaycaster.firstHitOnly = true;
   const xrControllers = [0, 1].map((idx) => {
     const ctrl = renderer.xr.getController(idx);
     const lineGeo = new THREE.BufferGeometry().setFromPoints([
@@ -646,11 +706,11 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
   let hoveredKey = null;
   let probeAnim = 0;
   let probeTarget = new THREE.Vector3();
-  let camTween = null;
   let plugTargetZ = baseZ + 0.24;
   let chargerTargetZ = baseZ + 0.22;
 
   const raycaster = new THREE.Raycaster();
+  raycaster.firstHitOnly = true;
   const pointer = new THREE.Vector2();
   let downPos = null;
 
@@ -722,7 +782,6 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
 
   canvas.addEventListener('pointerdown', (e) => {
     downPos = { x: e.clientX, y: e.clientY };
-    camTween = null;
   });
 
   canvas.addEventListener('pointermove', (e) => {
@@ -777,11 +836,15 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
   function setCameraPreset(name) {
     const preset = CAMERA_PRESETS[name];
     if (!preset || renderer.xr.isPresenting) return;
-    camTween = {
-      pos: preset.pos.clone(),
-      target: preset.target.clone(),
-      alpha: 0,
-    };
+    controls.setLookAt(
+      preset.pos.x,
+      preset.pos.y,
+      preset.pos.z,
+      preset.target.x,
+      preset.target.y,
+      preset.target.z,
+      true
+    );
   }
 
   let prevView = null;
@@ -823,14 +886,21 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
     chargerLed.material.color.set(view.chargerConnected ? '#ef4444' : '#475569');
 
     if (view.lockFitted) {
-      lockClamp.position.set(-0.08, deckY + 0.25, baseZ + 0.38);
-      anchors.lock.set(-0.08, deckY + 0.25, baseZ + 0.38);
+      const fittedPos = new THREE.Vector3(-0.08, deckY + 0.25, baseZ + 0.38);
+      physics.syncLockFitted(true, fittedPos);
+      if (!physics.isReady()) {
+        lockClamp.position.copy(fittedPos);
+      }
+      anchors.lock.copy(fittedPos);
       labelControllers.lock.sprite.position.set(-0.08, deckY + 0.48, baseZ + 0.46);
       lockBody.material.color.set(view.lockClosed ? '#16a34a' : '#dc2626');
     } else {
-      lockClamp.position.set(0.1, 0.84, 0.68);
+      physics.syncLockFitted(false);
+      if (!physics.isReady()) {
+        lockClamp.position.set(0.1, 0.84, 0.68);
+      }
       anchors.lock.set(0.1, 0.84, 0.68);
-      labelControllers.lock.sprite.position.set(0.1, 1.03, 0.68);
+      labelControllers.lock.sprite.position.set(0.04, 0.96, 0.82);
       lockBody.material.color.set('#dc2626');
     }
 
@@ -879,12 +949,30 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
     if (probeAnim > 0) {
       probeAnim = Math.max(0, probeAnim - dt);
       const lift = Math.sin((probeAnim / 0.85) * Math.PI);
-      redProbe.position.lerpVectors(probeRestRed, new THREE.Vector3(probeTarget.x - 0.04, probeTarget.y + 0.08, probeTarget.z + 0.06), lift);
-      blackProbe.position.lerpVectors(probeRestBlack, new THREE.Vector3(probeTarget.x + 0.04, probeTarget.y + 0.08, probeTarget.z + 0.06), lift);
+      const posRed = new THREE.Vector3().lerpVectors(
+        probeRestRed,
+        new THREE.Vector3(probeTarget.x - 0.04, probeTarget.y + 0.08, probeTarget.z + 0.06),
+        lift
+      );
+      const posBlack = new THREE.Vector3().lerpVectors(
+        probeRestBlack,
+        new THREE.Vector3(probeTarget.x + 0.04, probeTarget.y + 0.08, probeTarget.z + 0.06),
+        lift
+      );
+      physics.syncProbes(true, posRed, posBlack);
+      if (!physics.isReady()) {
+        redProbe.position.copy(posRed);
+        blackProbe.position.copy(posBlack);
+      }
     } else {
-      redProbe.position.copy(probeRestRed);
-      blackProbe.position.copy(probeRestBlack);
+      physics.syncProbes(false);
+      if (!physics.isReady()) {
+        redProbe.position.copy(probeRestRed);
+        blackProbe.position.copy(probeRestBlack);
+      }
     }
+
+    physics.step(dt, currentView);
 
     if (sparkLife > 0) {
       sparkLife = Math.max(0, sparkLife - dt);
@@ -956,15 +1044,8 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
       hazardContour.scale.set(s, s, 1);
     }
 
-    if (camTween && !renderer.xr.isPresenting) {
-      camTween.alpha = Math.min(1, camTween.alpha + dt * 3);
-      camera.position.lerp(camTween.pos, camTween.alpha);
-      controls.target.lerp(camTween.target, camTween.alpha);
-      if (camTween.alpha >= 1) camTween = null;
-    }
-
     if (!renderer.xr.isPresenting) {
-      controls.update();
+      controls.update(dt);
       if (ppEnabled) {
         composer.render();
       } else {
@@ -979,11 +1060,7 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
     const target = anchors[key];
     if (!target || renderer.xr.isPresenting) return;
     hoveredKey = key;
-    camTween = {
-      pos: new THREE.Vector3(target.x + 0.52, target.y + 0.44, target.z + 1.02),
-      target: target.clone(),
-      alpha: 0,
-    };
+    controls.setLookAt(target.x + 0.52, target.y + 0.44, target.z + 1.02, target.x, target.y, target.z, true);
   }
 
   return {
@@ -992,6 +1069,7 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
     setBlueprintMode,
     setScooterVariant: setVariant,
     focusComponent,
+    dropTools: () => physics.triggerGravityDrop({ dropWrenchNearWorkPoint: true }),
     triggerHazardFlash,
     getControllers: () => xrControllers,
     dispose() {
@@ -999,6 +1077,8 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
       document.removeEventListener('visibilitychange', onVisibilityChange);
       dprMedia?.removeEventListener?.('change', onDprChange);
       renderer.setAnimationLoop(null);
+      controls.dispose();
+      physics.dispose();
       composer.dispose();
       envTex.dispose();
       pmrem.dispose();

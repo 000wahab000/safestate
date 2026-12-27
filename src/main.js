@@ -45,6 +45,7 @@ hud = createHud(hudRoot, {
   onToggleBlueprint: (enabled) => workbench.setBlueprintMode(enabled),
   onSelectVariant: (variant) => workbench.setScooterVariant(variant),
   onFocusPart: (key) => workbench.focusComponent(key),
+  onDropTools: () => workbench.dropTools(),
 });
 
 workbench = createWorkbench(canvas, hud.getXrMount(), {

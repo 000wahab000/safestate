@@ -23,6 +23,7 @@ export function createHud(
     onToggleBlueprint,
     onSelectVariant,
     onFocusPart,
+    onDropTools,
   }
 ) {
   let activeMode = 'practice';
@@ -62,6 +63,7 @@ export function createHud(
         <span class="stat" id="timer-stat">0s</span>
         <span class="stat" id="wrong-stat">Mistakes: 0</span>
         <button type="button" id="blueprint-btn" class="ghost">Blueprint</button>
+        <button type="button" id="drop-btn" class="ghost">Drop Tools</button>
         <button type="button" id="specs-btn" class="ghost">Ola Models &amp; Faults</button>
         <button type="button" id="voice-btn" class="ghost">Voice: ON</button>
         <button type="button" id="reset-btn" class="ghost">Reset</button>
@@ -278,6 +280,7 @@ export function createHud(
     blueprintBtn.textContent = blueprintActive ? 'Blueprint: ON' : 'Blueprint';
     onToggleBlueprint?.(blueprintActive);
   });
+  root.querySelector('#drop-btn').addEventListener('click', () => onDropTools?.());
   specsBtn.addEventListener('click', () => olaDrawer.classList.toggle('hidden'));
   root.querySelector('#ola-close').addEventListener('click', () => olaDrawer.classList.add('hidden'));
   olaTabs.forEach((btn) => {
