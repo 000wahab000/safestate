@@ -1,6 +1,6 @@
 import './style.css';
 // Swap this single import to './logic/index.js' when Person A merges src/logic at Session 3.
-import { startRound, doAction, tick, requestHint } from './scene/fakeLogic.js';
+import { startRound, doAction, tick, requestHint } from './logic/index.js';
 import { createWorkbench } from './scene/workbench.js';
 import { createHud } from './ui/hud.js';
 import { announceTransition, isVoiceEnabled, setVoiceEnabled } from './scene/voice.js';
