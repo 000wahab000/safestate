@@ -1,8 +1,14 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { BokehPass } from 'three/examples/jsm/postprocessing/BokehPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ARButton } from 'three/examples/jsm/webxr/ARButton.js';
+import { N8AOPass } from 'n8ao';
 import { ACTIONS } from './actions.js';
 import { playClick, playLockClack, playMeterBeep, playSparkZap } from './audio.js';
+import { makeSurfaceMaps } from './materials.js';
 
 const CAMERA_PRESETS = {
   overview: { pos: new THREE.Vector3(0.0, 2.0, 2.65), target: new THREE.Vector3(0, 0.92, 0.02) },
@@ -26,29 +32,30 @@ function drawLabelCanvas(canvas, text, done = false) {
 
   ctx.fillStyle = done ? 'rgba(6, 78, 59, 0.92)' : 'rgba(15, 23, 42, 0.9)';
   ctx.beginPath();
-  ctx.roundRect(6, 8, canvas.width - 12, canvas.height - 16, 14);
+  ctx.roundRect(10, 14, canvas.width - 20, canvas.height - 28, 22);
   ctx.fill();
   ctx.strokeStyle = done ? '#22c55e' : 'rgba(148, 163, 184, 0.55)';
-  ctx.lineWidth = 3;
+  ctx.lineWidth = 4;
   ctx.stroke();
 
   ctx.fillStyle = done ? '#86efac' : '#f8fafc';
-  ctx.font = 'bold 22px system-ui, -apple-system, sans-serif';
+  ctx.font = 'bold 38px system-ui, -apple-system, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText(done ? `✓ ${text}` : text, canvas.width / 2, canvas.height / 2);
 }
 
-function makeLabelSprite(text) {
+function makeLabelSprite(text, anisotropy) {
   const canvas = document.createElement('canvas');
-  canvas.width = 320;
-  canvas.height = 64;
+  canvas.width = 512;
+  canvas.height = 128;
   drawLabelCanvas(canvas, text, false);
 
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = anisotropy;
   const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, depthTest: true }));
-  sprite.scale.set(0.36, 0.072, 1);
+  sprite.scale.set(0.36, 0.088, 1);
   sprite.renderOrder = 10;
 
   return {
@@ -62,21 +69,21 @@ function makeLabelSprite(text) {
 
 function makeErrorSprite() {
   const canvas = document.createElement('canvas');
-  canvas.width = 96;
-  canvas.height = 96;
+  canvas.width = 128;
+  canvas.height = 128;
   const ctx = canvas.getContext('2d');
   ctx.beginPath();
-  ctx.arc(48, 48, 38, 0, Math.PI * 2);
+  ctx.arc(64, 64, 52, 0, Math.PI * 2);
   ctx.fillStyle = '#dc2626';
   ctx.fill();
-  ctx.lineWidth = 6;
+  ctx.lineWidth = 8;
   ctx.strokeStyle = '#fecaca';
   ctx.stroke();
   ctx.fillStyle = '#ffffff';
-  ctx.font = 'bold 46px system-ui, sans-serif';
+  ctx.font = 'bold 62px system-ui, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText('✕', 48, 50);
+  ctx.fillText('✕', 64, 66);
 
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
@@ -86,57 +93,60 @@ function makeErrorSprite() {
   return sprite;
 }
 
-function makeDecalTexture(title, subtitle, bg, accent) {
+function makeDecalTexture(title, subtitle, bg, accent, anisotropy) {
   const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 128;
+  canvas.width = 512;
+  canvas.height = 256;
   const ctx = canvas.getContext('2d');
   ctx.fillStyle = bg;
-  ctx.fillRect(0, 0, 256, 128);
+  ctx.fillRect(0, 0, 512, 256);
   ctx.fillStyle = accent;
-  ctx.fillRect(0, 0, 256, 28);
+  ctx.fillRect(0, 0, 512, 54);
   ctx.fillStyle = '#0f172a';
-  ctx.font = 'bold 16px system-ui, sans-serif';
+  ctx.font = 'bold 30px system-ui, sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText(title, 128, 20);
+  ctx.fillText(title, 256, 38);
   ctx.fillStyle = '#f8fafc';
-  ctx.font = 'bold 24px ui-monospace, monospace';
-  ctx.fillText(subtitle, 128, 84);
+  ctx.font = 'bold 46px ui-monospace, monospace';
+  ctx.fillText(subtitle, 256, 166);
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = anisotropy;
   return texture;
 }
 
-function makeMeterScreen() {
+function makeMeterScreen(anisotropy) {
   const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 128;
+  canvas.width = 512;
+  canvas.height = 256;
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = anisotropy;
   return { ctx: canvas.getContext('2d'), texture };
 }
 
 function drawMeterScreen(screen, reading) {
   const { ctx, texture } = screen;
   ctx.fillStyle = '#0f172a';
-  ctx.fillRect(0, 0, 256, 128);
+  ctx.fillRect(0, 0, 512, 256);
   ctx.fillStyle = reading && reading !== '---' && reading !== '0.0 V' ? '#fde047' : '#a3e635';
-  ctx.fillRect(10, 10, 236, 108);
+  ctx.fillRect(18, 18, 476, 220);
   ctx.fillStyle = '#020617';
-  ctx.font = 'bold 48px ui-monospace, monospace';
+  ctx.font = 'bold 92px ui-monospace, monospace';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(reading || '---', 128, 66);
+  ctx.fillText(reading || '---', 256, 132);
   texture.needsUpdate = true;
 }
 
-function makeSpatialBoard() {
+function makeSpatialBoard(anisotropy) {
   const canvas = document.createElement('canvas');
-  canvas.width = 640;
-  canvas.height = 240;
+  canvas.width = 1024;
+  canvas.height = 512;
   const ctx = canvas.getContext('2d');
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = anisotropy;
   const mesh = new THREE.Mesh(
     new THREE.PlaneGeometry(1.35, 0.5),
     new THREE.MeshBasicMaterial({ map: texture, transparent: true })
@@ -147,48 +157,67 @@ function makeSpatialBoard() {
 function drawSpatialBoard(board, view) {
   const { ctx, texture } = board;
   ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
-  ctx.fillRect(0, 0, 640, 240);
+  ctx.fillRect(0, 0, 1024, 512);
   ctx.strokeStyle = view.done ? (view.verdict === 'SAFE' ? '#22c55e' : '#ef4444') : '#38bdf8';
-  ctx.lineWidth = 6;
-  ctx.strokeRect(4, 4, 632, 232);
+  ctx.lineWidth = 10;
+  ctx.strokeRect(8, 8, 1008, 496);
 
   ctx.fillStyle = '#94a3b8';
-  ctx.font = 'bold 20px system-ui, sans-serif';
-  ctx.fillText(`SAFESTATE  |  ${view.mode.toUpperCase()}  |  ${view.elapsedSeconds}s`, 24, 38);
+  ctx.font = 'bold 34px system-ui, sans-serif';
+  ctx.fillText(`SAFESTATE  |  ${view.mode.toUpperCase()}  |  ${view.elapsedSeconds}s`, 40, 76);
 
   ctx.fillStyle = view.voltage && view.voltage > 0 ? '#facc15' : '#a3e635';
-  ctx.font = 'bold 44px ui-monospace, monospace';
-  ctx.fillText(`METER: ${view.meterReading}`, 24, 102);
+  ctx.font = 'bold 76px ui-monospace, monospace';
+  ctx.fillText(`METER: ${view.meterReading}`, 40, 198);
 
   ctx.fillStyle = '#f8fafc';
-  ctx.font = '24px system-ui, sans-serif';
-  ctx.fillText((view.message || '').slice(0, 48), 24, 158);
+  ctx.font = '38px system-ui, sans-serif';
+  ctx.fillText((view.message || '').slice(0, 48), 40, 326);
   if (view.hintText) {
     ctx.fillStyle = '#fde68a';
-    ctx.fillText(`HINT: ${view.hintText.slice(0, 48)}`, 24, 202);
+    ctx.fillText(`HINT: ${view.hintText.slice(0, 48)}`, 40, 424);
   }
   texture.needsUpdate = true;
 }
 
-function makeTube(points, radius, color) {
+function makeTube(points, radius, color, metalness = 0.08, roughness = 0.55) {
   const curve = new THREE.CatmullRomCurve3(points);
   const mesh = new THREE.Mesh(
-    new THREE.TubeGeometry(curve, 24, radius, 10, false),
-    new THREE.MeshStandardMaterial({ color, roughness: 0.55 })
+    new THREE.TubeGeometry(curve, 24, radius, 12, false),
+    new THREE.MeshStandardMaterial({ color, metalness, roughness })
   );
   mesh.castShadow = true;
   return mesh;
 }
 
 export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  const renderer = new THREE.WebGLRenderer({
+    canvas,
+    antialias: true,
+    alpha: true,
+    powerPreference: 'high-performance',
+  });
+  let currentDpr = Math.min(window.devicePixelRatio || 1, 2);
+  renderer.setPixelRatio(currentDpr);
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.05;
   renderer.xr.enabled = true;
+
+  const maxAnisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  const brushedMaps = makeSurfaceMaps(maxAnisotropy, { mode: 'brushed' });
+  const rubberMaps = makeSurfaceMaps(maxAnisotropy, { mode: 'rubber' });
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color('#0b1120');
+
+  // Environment map lighting (replaces flat ambient fill)
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  scene.environment = envTex;
+  scene.environmentIntensity = 0.82;
 
   const camera = new THREE.PerspectiveCamera(44, window.innerWidth / window.innerHeight, 0.05, 40);
   camera.position.copy(CAMERA_PRESETS.overview.pos);
@@ -201,21 +230,47 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
   controls.maxDistance = 4.8;
   controls.update();
 
-  // 3-point workshop lighting for crisp shading on metallic & matte hardware
-  scene.add(new THREE.HemisphereLight(0xe2e8f0, 0x1e293b, 0.9));
-  const keyLight = new THREE.DirectionalLight(0xfffbeb, 1.35);
+  // Directional key + subtle rim light (no flat AmbientLight)
+  const keyLight = new THREE.DirectionalLight(0xfffbeb, 1.5);
   keyLight.position.set(2.4, 4.2, 2.5);
   keyLight.castShadow = true;
   keyLight.shadow.mapSize.set(1024, 1024);
-  const rimLight = new THREE.DirectionalLight(0x38bdf8, 0.45);
+  keyLight.shadow.bias = -0.0005;
+  const rimLight = new THREE.DirectionalLight(0x38bdf8, 0.5);
   rimLight.position.set(-2.5, 2.4, -2.5);
   scene.add(keyLight, rimLight);
+
+  // Post-processing pipeline (MSAA target + N8AO + subtle Depth of Field + ACES OutputPass)
+  const msaaTarget = new THREE.WebGLRenderTarget(
+    Math.max(1, Math.floor(window.innerWidth * currentDpr)),
+    Math.max(1, Math.floor(window.innerHeight * currentDpr)),
+    { samples: 4, type: THREE.HalfFloatType }
+  );
+  const composer = new EffectComposer(renderer, msaaTarget);
+  const n8aoPass = new N8AOPass(scene, camera, window.innerWidth, window.innerHeight);
+  n8aoPass.configuration.aoRadius = 0.45;
+  n8aoPass.configuration.distanceFalloff = 0.6;
+  n8aoPass.configuration.intensity = 2.1;
+  n8aoPass.configuration.gammaCorrection = false;
+  n8aoPass.setQualityMode('Medium');
+
+  const bokehPass = new BokehPass(scene, camera, {
+    focus: camera.position.distanceTo(controls.target),
+    aperture: 0.00014,
+    maxblur: 0.0035,
+  });
+  const outputPass = new OutputPass();
+  composer.addPass(n8aoPass);
+  composer.addPass(bokehPass);
+  composer.addPass(outputPass);
+
+  let ppEnabled = true;
 
   // Room floor (hidden during AR passthrough)
   const roomGroup = new THREE.Group();
   const floor = new THREE.Mesh(
     new THREE.PlaneGeometry(16, 16),
-    new THREE.MeshStandardMaterial({ color: '#111827', roughness: 0.95 })
+    new THREE.MeshStandardMaterial({ color: '#111827', roughness: 0.9, metalness: 0.05 })
   );
   floor.rotation.x = -Math.PI / 2;
   floor.receiveShadow = true;
@@ -227,39 +282,54 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
   const worldGroup = new THREE.Group();
   scene.add(worldGroup);
 
+  // Shared procedural PBR materials
+  const metalMat = new THREE.MeshStandardMaterial({
+    color: '#94a3b8',
+    roughnessMap: brushedMaps.roughnessMap,
+    metalnessMap: brushedMaps.metalnessMap,
+    roughness: 0.55,
+    metalness: 0.85,
+  });
+  const darkMetalMat = new THREE.MeshStandardMaterial({
+    color: '#334155',
+    roughnessMap: brushedMaps.roughnessMap,
+    metalnessMap: brushedMaps.metalnessMap,
+    roughness: 0.65,
+    metalness: 0.65,
+  });
+  const rubberMat = new THREE.MeshStandardMaterial({
+    color: '#172033',
+    roughnessMap: rubberMaps.roughnessMap,
+    metalnessMap: rubberMaps.metalnessMap,
+    roughness: 0.92,
+    metalness: 0.06,
+  });
+
   // Wide 3.1m x 1.5m workbench & insulated HV mat
   const bench = new THREE.Group();
   bench.name = 'bench';
-  const benchTop = new THREE.Mesh(
-    new THREE.BoxGeometry(3.1, 0.08, 1.5),
-    new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.72, metalness: 0.25 })
-  );
+  const benchTop = new THREE.Mesh(new THREE.BoxGeometry(3.1, 0.08, 1.5), darkMetalMat);
   benchTop.position.set(0, 0.8, 0);
   benchTop.castShadow = true;
   benchTop.receiveShadow = true;
 
-  const hvMat = new THREE.Mesh(
-    new THREE.BoxGeometry(2.86, 0.014, 1.28),
-    new THREE.MeshStandardMaterial({ color: '#172033', roughness: 0.94 })
-  );
+  const hvMat = new THREE.Mesh(new THREE.BoxGeometry(2.86, 0.014, 1.28), rubberMat);
   hvMat.position.set(0, 0.847, 0);
   hvMat.receiveShadow = true;
 
-  const legMat = new THREE.MeshStandardMaterial({ color: '#1e293b', metalness: 0.55, roughness: 0.55 });
   for (const [lx, lz] of [[-1.4, -0.62], [1.4, -0.62], [-1.4, 0.62], [1.4, 0.62]]) {
-    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.76, 0.08), legMat);
+    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.76, 0.08), darkMetalMat);
     leg.position.set(lx, 0.38, lz);
     leg.castShadow = true;
     bench.add(leg);
   }
-  const benchLabel = makeLabelSprite('HV Service Bench');
+  const benchLabel = makeLabelSprite('HV Service Bench', maxAnisotropy);
   benchLabel.sprite.position.set(1.12, 0.92, 0.62);
   bench.add(benchTop, hvMat, benchLabel.sprite);
   worldGroup.add(bench);
 
-  // Scooter Rear Chassis Frame & Hub Wheel (cleanly behind the bench stations so nothing clips)
+  // Scooter Rear Chassis Frame & Hub Wheel (cleanly behind the bench stations)
   const scooterFrame = new THREE.Group();
-  const metalMat = new THREE.MeshStandardMaterial({ color: '#94a3b8', metalness: 0.75, roughness: 0.3 });
   scooterFrame.add(
     makeTube(
       [
@@ -269,12 +339,14 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
         new THREE.Vector3(1.18, 1.05, -0.52),
       ],
       0.02,
-      '#64748b'
+      '#64748b',
+      0.7,
+      0.35
     )
   );
   const tire = new THREE.Mesh(
     new THREE.CylinderGeometry(0.21, 0.21, 0.09, 28),
-    new THREE.MeshStandardMaterial({ color: '#0f172a', roughness: 0.9 })
+    new THREE.MeshStandardMaterial({ color: '#0f172a', roughnessMap: rubberMaps.roughnessMap, roughness: 0.92 })
   );
   tire.rotation.x = Math.PI / 2;
   tire.position.set(1.18, 1.05, -0.54);
@@ -284,7 +356,7 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
   scooterFrame.add(tire, rim);
   worldGroup.add(scooterFrame);
 
-  // Routed HV orange wiring harness along the mat (clear of all tools & boxes)
+  // Routed HV orange wiring harness along the mat
   worldGroup.add(
     makeTube(
       [
@@ -320,7 +392,7 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
 
   function registerPart(key, group, labelText, labelPos, anchorPos, clickMeshes) {
     group.name = key;
-    const labelCtrl = makeLabelSprite(labelText);
+    const labelCtrl = makeLabelSprite(labelText, maxAnisotropy);
     labelCtrl.sprite.position.copy(labelPos);
     group.add(labelCtrl.sprite);
     worldGroup.add(group);
@@ -337,7 +409,13 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
   battery.name = 'battery';
   const packMesh = new THREE.Mesh(
     new THREE.BoxGeometry(0.52, 0.23, 0.36),
-    new THREE.MeshStandardMaterial({ color: '#1e3a5f', roughness: 0.42, metalness: 0.28 })
+    new THREE.MeshStandardMaterial({
+      color: '#1e3a5f',
+      roughnessMap: brushedMaps.roughnessMap,
+      metalnessMap: brushedMaps.metalnessMap,
+      roughness: 0.48,
+      metalness: 0.45,
+    })
   );
   packMesh.position.set(-0.72, 0.97, -0.02);
   packMesh.castShadow = true;
@@ -345,33 +423,24 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
   packHandle.position.set(-0.72, 1.1, -0.14);
   const decal = new THREE.Mesh(
     new THREE.PlaneGeometry(0.4, 0.16),
-    new THREE.MeshBasicMaterial({ map: makeDecalTexture('HIGH VOLTAGE', '54V Li-ION', '#0f172a', '#facc15') })
+    new THREE.MeshBasicMaterial({ map: makeDecalTexture('HIGH VOLTAGE', '54V Li-ION', '#0f172a', '#facc15', maxAnisotropy) })
   );
   decal.rotation.x = -Math.PI / 2;
   decal.position.set(-0.72, 1.087, 0.02);
-  const batLabel = makeLabelSprite('Battery (54V)');
+  const batLabel = makeLabelSprite('Battery (54V)', maxAnisotropy);
   batLabel.sprite.position.set(-0.72, 1.24, -0.02);
   battery.add(packMesh, packHandle, decal, batLabel.sprite);
   worldGroup.add(battery);
 
   // 2. Key switch (-1.05, +0.44)
   const switchGroup = new THREE.Group();
-  const switchPad = new THREE.Mesh(
-    new THREE.BoxGeometry(0.18, 0.03, 0.18),
-    new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.6 })
-  );
+  const switchPad = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.03, 0.18), darkMetalMat);
   switchPad.position.set(-1.05, 0.87, 0.44);
-  const switchBase = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.05, 0.06, 0.05, 24),
-    metalMat
-  );
+  const switchBase = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 0.05, 24), metalMat);
   switchBase.position.set(-1.05, 0.9, 0.44);
   const switchRotor = new THREE.Group();
   switchRotor.position.set(-1.05, 0.93, 0.44);
-  const keyBlade = new THREE.Mesh(
-    new THREE.BoxGeometry(0.02, 0.075, 0.014),
-    metalMat
-  );
+  const keyBlade = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.075, 0.014), metalMat);
   keyBlade.position.y = 0.038;
   const keyFob = new THREE.Mesh(
     new THREE.BoxGeometry(0.045, 0.045, 0.022),
@@ -391,10 +460,7 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
 
   // 3. Main Battery Connector (-0.18, -0.02)
   const batConnGroup = new THREE.Group();
-  const batSocket = new THREE.Mesh(
-    new THREE.BoxGeometry(0.08, 0.09, 0.1),
-    new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.55 })
-  );
+  const batSocket = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.09, 0.1), darkMetalMat);
   batSocket.position.set(-0.28, 0.92, -0.02);
   const batPlug = new THREE.Mesh(
     new THREE.BoxGeometry(0.14, 0.08, 0.11),
@@ -416,7 +482,7 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
   const chargerGroup = new THREE.Group();
   const chargerBrick = new THREE.Mesh(
     new THREE.BoxGeometry(0.24, 0.11, 0.17),
-    new THREE.MeshStandardMaterial({ color: '#0369a1', roughness: 0.4 })
+    new THREE.MeshStandardMaterial({ color: '#0369a1', roughness: 0.4, metalness: 0.15 })
   );
   chargerBrick.position.set(-1.18, 0.91, -0.4);
   chargerBrick.castShadow = true;
@@ -452,7 +518,7 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
   // 5. LOTO Lockout device in dedicated front-center tray (-0.18, +0.46)
   const lotoTray = new THREE.Mesh(
     new THREE.BoxGeometry(0.24, 0.02, 0.22),
-    new THREE.MeshStandardMaterial({ color: '#eab308', roughness: 0.7 })
+    new THREE.MeshStandardMaterial({ color: '#eab308', roughness: 0.65 })
   );
   lotoTray.position.set(-0.18, 0.864, 0.46);
   worldGroup.add(lotoTray);
@@ -464,11 +530,8 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
     new THREE.MeshStandardMaterial({ color: '#dc2626', roughness: 0.35 })
   );
   lockBody.castShadow = true;
-  const lockShackle = new THREE.Mesh(
-    new THREE.TorusGeometry(0.04, 0.01, 10, 20, Math.PI),
-    metalMat
-  );
-  lockShackle.position.y = 0.055;
+  const lockShackle = new THREE.Mesh(new THREE.TorusGeometry(0.04, 0.01, 10, 20, Math.PI), metalMat);
+  lockShackle.position.y = 0.06;
   lockClamp.add(lockBody, lockShackle);
   lockClamp.position.set(-0.18, 0.925, 0.46);
   lockGroup.add(lockClamp);
@@ -481,17 +544,17 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
     [lockBody, lockShackle]
   );
 
-  // 6. Tilted Digital Multimeter + Curved Leads + Animated Probes (+0.44, +0.34)
+  // 6. Tilted Digital Multimeter + Animated Probes (+0.44, +0.34)
   const meterGroup = new THREE.Group();
   const meterStand = new THREE.Group();
   meterStand.position.set(0.44, 0.91, 0.34);
-  meterStand.rotation.x = -0.32; // tilted toward user for readable LCD
+  meterStand.rotation.x = -0.32;
   const meterBody = new THREE.Mesh(
     new THREE.BoxGeometry(0.24, 0.06, 0.34),
-    new THREE.MeshStandardMaterial({ color: '#eab308', roughness: 0.42 })
+    new THREE.MeshStandardMaterial({ color: '#eab308', roughness: 0.45 })
   );
   meterBody.castShadow = true;
-  const meterScreen = makeMeterScreen();
+  const meterScreen = makeMeterScreen(maxAnisotropy);
   drawMeterScreen(meterScreen, '---');
   const screenMesh = new THREE.Mesh(
     new THREE.PlaneGeometry(0.18, 0.095),
@@ -499,10 +562,7 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
   );
   screenMesh.rotation.x = -Math.PI / 2;
   screenMesh.position.set(0, 0.032, -0.075);
-  const meterDial = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.042, 0.046, 0.02, 20),
-    new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.5 })
-  );
+  const meterDial = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.046, 0.02, 20), darkMetalMat);
   meterDial.position.set(0, 0.036, 0.04);
   meterStand.add(meterBody, screenMesh, meterDial);
   meterGroup.add(meterStand);
@@ -522,10 +582,7 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
       new THREE.MeshStandardMaterial({ color, roughness: 0.4 })
     );
     handle.rotation.x = Math.PI / 2;
-    const tip = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.002, 0.005, 0.06, 10),
-      metalMat
-    );
+    const tip = new THREE.Mesh(new THREE.CylinderGeometry(0.002, 0.005, 0.06, 10), metalMat);
     tip.rotation.x = Math.PI / 2;
     tip.position.z = -0.095;
     g.add(handle, tip);
@@ -548,7 +605,7 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
   knownBox.castShadow = true;
   const knownPlate = new THREE.Mesh(
     new THREE.PlaneGeometry(0.22, 0.14),
-    new THREE.MeshBasicMaterial({ map: makeDecalTexture('PROVING UNIT', '54V LIVE', '#3b0764', '#a855f7') })
+    new THREE.MeshBasicMaterial({ map: makeDecalTexture('PROVING UNIT', '54V LIVE', '#3b0764', '#a855f7', maxAnisotropy) })
   );
   knownPlate.rotation.x = -Math.PI / 2;
   knownPlate.position.set(0.48, 0.987, -0.44);
@@ -564,13 +621,15 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
 
   // 8. Controller Work Point (+1.06, -0.04)
   const workGroup = new THREE.Group();
-  const workBase = new THREE.Mesh(
-    new THREE.BoxGeometry(0.36, 0.14, 0.28),
-    new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.45, metalness: 0.45 })
-  );
+  const workBase = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.14, 0.28), darkMetalMat);
   workBase.position.set(1.06, 0.92, -0.04);
   workBase.castShadow = true;
-  const termMat = new THREE.MeshStandardMaterial({ color: '#d97706', metalness: 0.85, roughness: 0.2 });
+  const termMat = new THREE.MeshStandardMaterial({
+    color: '#d97706',
+    roughnessMap: brushedMaps.roughnessMap,
+    metalness: 0.9,
+    roughness: 0.22,
+  });
   const termPos = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.055, 16), termMat);
   termPos.position.set(1.0, 1.01, -0.04);
   const termNeg = termPos.clone();
@@ -585,7 +644,7 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
     [workBase, termPos, termNeg]
   );
 
-  // Verstraete-compliant non-tinting scaffolds (ring outline + overhead spotlight + directional 3D arrow)
+  // Verstraete-compliant non-tinting scaffolds
   const hintRing = new THREE.Mesh(
     new THREE.TorusGeometry(0.18, 0.012, 12, 36),
     new THREE.MeshBasicMaterial({ color: '#f59e0b' })
@@ -655,12 +714,11 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
   worldGroup.add(hazardContour);
 
   // Spatial 3D board for XR mode
-  const spatialBoard = makeSpatialBoard();
+  const spatialBoard = makeSpatialBoard(maxAnisotropy);
   spatialBoard.mesh.position.set(0, 1.54, -0.7);
   spatialBoard.mesh.visible = false;
   worldGroup.add(spatialBoard.mesh);
 
-  // WebXR AR button & controllers
   if (xrMount) {
     const arBtn = ARButton.createButton(renderer, { optionalFeatures: ['local-floor', 'hit-test'] });
     arBtn.className = 'xr-btn';
@@ -801,12 +859,35 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
     if (action) dispatchWithEffects(action);
   });
 
-  function onResize() {
-    camera.aspect = window.innerWidth / window.innerHeight;
+  function updateViewportSize() {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    camera.aspect = w / h;
     camera.updateProjectionMatrix();
-    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(currentDpr);
+    renderer.setSize(w, h);
+    composer.setPixelRatio(currentDpr);
+    composer.setSize(w, h);
+    n8aoPass.setSize(w, h);
+    bokehPass.uniforms['aspect'].value = camera.aspect;
   }
-  window.addEventListener('resize', onResize);
+  window.addEventListener('resize', updateViewportSize);
+
+  // Suspend rendering when tab is hidden & adapt to DPR changes
+  let tabHidden = typeof document !== 'undefined' ? document.hidden : false;
+  function onVisibilityChange() {
+    tabHidden = document.hidden;
+  }
+  document.addEventListener('visibilitychange', onVisibilityChange);
+
+  const dprMedia = typeof window !== 'undefined' && window.matchMedia
+    ? window.matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`)
+    : null;
+  function onDprChange() {
+    currentDpr = Math.min(window.devicePixelRatio || 1, 2);
+    updateViewportSize();
+  }
+  dprMedia?.addEventListener?.('change', onDprChange);
 
   function setCameraPreset(name) {
     const preset = CAMERA_PRESETS[name];
@@ -846,17 +927,14 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
     drawMeterScreen(meterScreen, view.meterReading);
     drawSpatialBoard(spatialBoard, view);
 
-    // Switch rotation & key fob color
     switchRotor.rotation.z = view.switchOff ? Math.PI / 2.3 : 0;
     keyFob.material.color.set(view.switchOff ? '#f59e0b' : '#22c55e');
 
-    // Battery & charger connector slide targets
     plugTargetX = view.batteryUnplugged ? 0.06 : -0.16;
     chargerGroup.visible = Boolean(view.chargerConnected || view.trap === 'charger');
     chargerTargetX = view.chargerConnected ? -0.98 : -1.16;
     chargerLed.material.color.set(view.chargerConnected ? '#ef4444' : '#475569');
 
-    // Lock position & closed state (label stays cleanly positioned with the lock)
     if (view.lockFitted) {
       lockClamp.position.set(0.06, 0.935, -0.02);
       anchors.lock.set(0.06, 0.935, -0.02);
@@ -869,7 +947,6 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
       lockBody.material.color.set('#dc2626');
     }
 
-    // Update label pill checkmarks cleanly without overlapping hardware
     labelControllers.switch.setDone(view.switchOff);
     labelControllers.charger_connector.setDone(view.trap === 'charger' && !view.chargerConnected);
     labelControllers.battery_connector.setDone(view.batteryUnplugged);
@@ -881,14 +958,40 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
   }
 
   const clock = new THREE.Clock();
+  let fpsTimer = 0;
+  let fpsFrames = 0;
+  let lowFpsStreak = 0;
+
   renderer.setAnimationLoop(() => {
+    if (tabHidden && !renderer.xr.isPresenting) return;
+
     const dt = Math.min(clock.getDelta(), 0.05);
     const t = clock.elapsedTime;
+
+    // Adaptive performance fallback (Codrops PerformanceMonitor pattern)
+    fpsTimer += dt;
+    fpsFrames += 1;
+    if (fpsTimer >= 1.0) {
+      const fps = fpsFrames / fpsTimer;
+      if (fps < 28 && !renderer.xr.isPresenting) {
+        lowFpsStreak += 1;
+        if (lowFpsStreak === 2 && bokehPass.enabled) {
+          bokehPass.enabled = false;
+        } else if (lowFpsStreak >= 3 && ppEnabled) {
+          ppEnabled = false;
+          currentDpr = Math.max(1, currentDpr * 0.8);
+          updateViewportSize();
+        }
+      } else {
+        lowFpsStreak = 0;
+      }
+      fpsTimer = 0;
+      fpsFrames = 0;
+    }
 
     batPlug.position.x += (plugTargetX - batPlug.position.x) * Math.min(1, dt * 10);
     chargerPlug.position.x += (chargerTargetX - chargerPlug.position.x) * Math.min(1, dt * 10);
 
-    // Probe animation toward proving unit or work point
     if (probeAnim > 0) {
       probeAnim = Math.max(0, probeAnim - dt);
       const lift = Math.sin((probeAnim / 0.85) * Math.PI);
@@ -899,7 +1002,6 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
       blackProbe.position.copy(probeRestBlack);
     }
 
-    // Arc-flash particle update + subtle jolt
     if (sparkLife > 0) {
       sparkLife = Math.max(0, sparkLife - dt);
       sparkLight.intensity = sparkLife * 12;
@@ -916,7 +1018,6 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
       sparkLight.intensity = 0;
     }
 
-    // Non-tinting Verstraete hint scaffolds (ring + spotlight + floating directional arrow)
     const hintKey = currentView && currentView.hintLevel >= 1 ? currentView.hintTarget : null;
     const hintPos = hintKey ? anchors[hintKey] : null;
     if (hintPos) {
@@ -966,8 +1067,19 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
       if (camTween.alpha >= 1) camTween = null;
     }
 
-    if (!renderer.xr.isPresenting) controls.update();
-    renderer.render(scene, camera);
+    if (!renderer.xr.isPresenting) {
+      controls.update();
+      if (ppEnabled) {
+        if (bokehPass.enabled) {
+          bokehPass.uniforms['focus'].value = camera.position.distanceTo(controls.target);
+        }
+        composer.render();
+      } else {
+        renderer.render(scene, camera);
+      }
+    } else {
+      renderer.render(scene, camera);
+    }
   });
 
   return {
@@ -976,8 +1088,13 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
     triggerHazardFlash,
     getControllers: () => xrControllers,
     dispose() {
-      window.removeEventListener('resize', onResize);
+      window.removeEventListener('resize', updateViewportSize);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      dprMedia?.removeEventListener?.('change', onDprChange);
       renderer.setAnimationLoop(null);
+      composer.dispose();
+      envTex.dispose();
+      pmrem.dispose();
       renderer.dispose();
     },
   };

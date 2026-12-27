@@ -10,6 +10,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "n8ao": "^2.1.2",
     "three": "^0.174.0"
   },
   "devDependencies": {
