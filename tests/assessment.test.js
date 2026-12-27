@@ -32,6 +32,32 @@ describe('VRTSS competency and adaptive mastery', () => {
     expect(result.skills.hazardCatch).toBe(100);
   });
 
+  it('keeps order high when the charger is caught after a live work-point reading', () => {
+    const report = {
+      trap: 'charger',
+      verdict: 'SAFE',
+      elapsedSeconds: 36,
+      wrongActions: 0,
+      log: [
+        { time: 2, action: ACTIONS.SWITCH_OFF, ok: true },
+        { time: 5, action: ACTIONS.UNPLUG_BATTERY, ok: true },
+        { time: 8, action: ACTIONS.FIT_LOCK, ok: true },
+        { time: 10, action: ACTIONS.CHECK_LOCK, ok: true },
+        { time: 13, action: ACTIONS.CHECK_KNOWN_SOURCE, ok: true },
+        { time: 16, action: ACTIONS.TEST_WORK_POINT, ok: true },
+        { time: 19, action: ACTIONS.UNPLUG_CHARGER, ok: true },
+        { time: 22, action: ACTIONS.CHECK_KNOWN_SOURCE, ok: true },
+        { time: 25, action: ACTIONS.TEST_WORK_POINT, ok: true },
+        { time: 28, action: ACTIONS.CHECK_KNOWN_SOURCE, ok: true },
+        { time: 31, action: ACTIONS.DECLARE_SAFE, ok: true },
+      ],
+    };
+
+    const result = computeVRTSS(report);
+    expect(result.orderAccuracy).toBeGreaterThan(0.8);
+    expect(result.vrtss).toBeGreaterThan(0.8);
+  });
+
   it('penalizes premature declare and wrong actions within [0, 1]', () => {
     const report = {
       trap: 'charger',

@@ -1,3 +1,5 @@
+import { playSarvamClip, playSarvamLive, stopSarvamAudio } from './sarvamVoice.js';
+
 let enabled = true;
 let lastSpokenKey = '';
 
@@ -15,22 +17,9 @@ function pickVoice(synth) {
   );
 }
 
-export function isVoiceEnabled() {
-  return enabled;
-}
-
-export function setVoiceEnabled(next) {
-  enabled = Boolean(next);
-  const synth = getSynth();
-  if (!enabled && synth) synth.cancel();
-  return enabled;
-}
-
-export function speak(text, { interrupt = true, rate = 1.04 } = {}) {
-  if (!enabled || !text) return;
+function speakBrowser(text, { interrupt = true, rate = 1.04 } = {}) {
   const synth = getSynth();
   if (!synth || typeof SpeechSynthesisUtterance === 'undefined') return;
-
   if (interrupt) synth.cancel();
   const utt = new SpeechSynthesisUtterance(text);
   utt.rate = rate;
@@ -40,17 +29,48 @@ export function speak(text, { interrupt = true, rate = 1.04 } = {}) {
   synth.speak(utt);
 }
 
+export function isVoiceEnabled() {
+  return enabled;
+}
+
+export function setVoiceEnabled(next) {
+  enabled = Boolean(next);
+  const synth = getSynth();
+  if (!enabled) {
+    stopSarvamAudio();
+    if (synth) synth.cancel();
+  }
+  return enabled;
+}
+
+export async function speak(text, { interrupt = true, rate = 1.04 } = {}) {
+  if (!enabled || !text) return;
+  if (interrupt) {
+    stopSarvamAudio();
+    getSynth()?.cancel();
+  }
+  try {
+    if (await playSarvamClip(text)) return;
+  } catch {
+    // Fall through to live Sarvam or browser speech.
+  }
+  try {
+    if (await playSarvamLive(text)) return;
+  } catch {
+    // Fall through to browser speech.
+  }
+  speakBrowser(text, { interrupt, rate });
+}
+
 export function buildVoiceLine(prev, next) {
   if (!next) return null;
 
-  // Fresh round start
   if (!prev || (prev.done && !next.done) || (next.elapsedSeconds === 0 && next.wrongActions === 0 && !next.switchOff && prev.switchOff)) {
     return next.mode === 'test'
       ? 'Test mode active. Isolate the scooter battery and watch for hidden hazards. No hints will be shown.'
       : 'Welcome to SafeState. Turn off the key switch, isolate all power sources, lock out, and verify zero voltage.';
   }
 
-  // Final verdict
   if (next.done && !prev.done) {
     if (next.verdict === 'SAFE') {
       return `Safe to work. ${next.grade}.`;
@@ -59,17 +79,14 @@ export function buildVoiceLine(prev, next) {
     return `Danger! Not safe to work. ${firstReason}`;
   }
 
-  // Wrong action correction
   if (next.wrongActions > prev.wrongActions) {
     return `Not quite. ${next.message}`;
   }
 
-  // AutoVRse-style surprise hazard callout when work point is still live
   if (next.testedWork && !prev.testedWork && next.voltage > 0) {
     return 'Warning! Work point still reads 54 volts. Power is still feeding the controller. Check for a connected charger.';
   }
 
-  // Step confirmations
   if (next.switchOff && !prev.switchOff) return 'Key switch off.';
   if (!next.chargerConnected && prev.chargerConnected) return 'Charger disconnected. Re-verify zero voltage before declaring safe.';
   if (next.batteryUnplugged && !prev.batteryUnplugged) return 'Main battery plug disconnected.';
@@ -79,7 +96,6 @@ export function buildVoiceLine(prev, next) {
   if (next.testedWork && !prev.testedWork && next.voltage === 0) return 'Work point reads zero volts. Re-check the known source to prove your meter.';
   if (next.provenAfter && !prev.provenAfter) return 'Meter re-verified live. Press Safe to work to complete.';
 
-  // Adaptive hint escalation
   if (next.hintLevel > prev.hintLevel && next.hintText) {
     return `Hint: ${next.hintText}`;
   }

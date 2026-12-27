@@ -51,6 +51,8 @@ hud = createHud(hudRoot, {
 workbench = createWorkbench(canvas, hud.getXrMount(), {
   onAction: handleAction,
   onHover: (info) => hud.setHoverInfo(info),
+  onRequestHint: handleRequestHint,
+  onStartRound: handleStartRound,
 });
 
 handleStartRound('practice', 'charger');

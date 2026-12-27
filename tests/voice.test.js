@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { ACTIONS } from '../src/scene/actions.js';
 import { startRound, doAction } from '../src/scene/fakeLogic.js';
 import { buildVoiceLine, setVoiceEnabled, isVoiceEnabled } from '../src/scene/voice.js';
+import { clipFileName } from '../src/scene/sarvamVoice.js';
 
 describe('Voice coach cues', () => {
   it('generates round start, live-trap warning, and verdict lines', () => {
@@ -32,5 +33,10 @@ describe('Voice coach cues', () => {
     expect(setVoiceEnabled(false)).toBe(false);
     expect(isVoiceEnabled()).toBe(false);
     expect(setVoiceEnabled(true)).toBe(true);
+  });
+
+  it('maps a coach line to a stable Sarvam clip filename', () => {
+    expect(clipFileName('Key switch off.')).toBe('key-switch-off.mp3');
+    expect(clipFileName('')).toBe('line.mp3');
   });
 });
