@@ -3,20 +3,25 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 
 function makeDashTexture(anisotropy = 4) {
   const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 128;
+  canvas.width = 512;
+  canvas.height = 256;
   const ctx = canvas.getContext('2d');
   ctx.fillStyle = '#020617';
-  ctx.fillRect(0, 0, 256, 128);
-  ctx.strokeStyle = '#38bdf8';
-  ctx.lineWidth = 4;
-  ctx.strokeRect(6, 6, 244, 116);
+  ctx.fillRect(0, 0, 512, 256);
   ctx.fillStyle = '#38bdf8';
-  ctx.font = 'bold 20px system-ui, sans-serif';
-  ctx.fillText('OLA MoveOS', 20, 36);
+  ctx.font = 'bold 28px system-ui, sans-serif';
+  ctx.fillText('OLA  MoveOS', 28, 48);
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = 'bold 72px ui-monospace, monospace';
+  ctx.fillText('0', 28, 140);
+  ctx.font = 'bold 28px system-ui, sans-serif';
+  ctx.fillText('km/h', 92, 140);
   ctx.fillStyle = '#facc15';
-  ctx.font = 'bold 34px ui-monospace, monospace';
-  ctx.fillText('54V HV', 20, 86);
+  ctx.font = 'bold 32px ui-monospace, monospace';
+  ctx.fillText('54V HV', 28, 210);
+  ctx.fillStyle = '#94a3b8';
+  ctx.font = '24px system-ui, sans-serif';
+  ctx.fillText('PARK', 360, 210);
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = anisotropy;
@@ -47,31 +52,61 @@ function makeBlueprintTag(text, anisotropy = 4) {
   return sprite;
 }
 
-function makeWheel(radius, width, metalMat, tireMat) {
+function makeWheel(radius, width, metalMat, tireMat, accentMat) {
   const g = new THREE.Group();
-  const tire = new THREE.Mesh(new THREE.TorusGeometry(radius - 0.045, 0.048, 16, 32), tireMat);
-  const rim = new THREE.Mesh(new THREE.CylinderGeometry(radius - 0.06, radius - 0.06, width * 0.72, 24), metalMat);
+  const tire = new THREE.Mesh(new THREE.TorusGeometry(radius - 0.038, 0.052, 18, 40), tireMat);
+  const sidewall = new THREE.Mesh(
+    new THREE.TorusGeometry(radius - 0.07, 0.018, 10, 36),
+    new THREE.MeshStandardMaterial({ color: '#1f2937', roughness: 0.85 })
+  );
+  const rim = new THREE.Mesh(new THREE.CylinderGeometry(radius - 0.078, radius - 0.078, width * 0.55, 28), metalMat);
   rim.rotation.x = Math.PI / 2;
-  const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, width * 0.85, 16), metalMat);
+  const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.048, width * 0.9, 18), metalMat);
   hub.rotation.x = Math.PI / 2;
+  for (let i = 0; i < 5; i++) {
+    const spoke = new THREE.Mesh(new RoundedBoxGeometry(radius * 0.72, 0.018, 0.022, 1, 0.004), metalMat);
+    spoke.rotation.z = (i / 5) * Math.PI * 2;
+    spoke.position.z = width * 0.12;
+    g.add(spoke);
+  }
   const disc = new THREE.Mesh(
-    new THREE.CylinderGeometry(radius * 0.48, radius * 0.48, 0.008, 24),
-    new THREE.MeshStandardMaterial({ color: '#cbd5e1', metalness: 0.9, roughness: 0.25 })
+    new THREE.CylinderGeometry(radius * 0.42, radius * 0.42, 0.007, 28),
+    new THREE.MeshStandardMaterial({ color: '#e2e8f0', metalness: 0.92, roughness: 0.22 })
   );
   disc.rotation.x = Math.PI / 2;
-  disc.position.z = width * 0.38;
-  g.add(tire, rim, hub, disc);
+  disc.position.z = width * 0.34;
+  const decal = new THREE.Mesh(new THREE.TorusGeometry(radius - 0.09, 0.006, 8, 32), accentMat);
+  decal.position.z = width * 0.3;
+  g.add(tire, sidewall, rim, hub, disc, decal);
   return g;
 }
 
 function makeTube(points, radius, color, metalness = 0.2, roughness = 0.45) {
   const curve = new THREE.CatmullRomCurve3(points);
   const m = new THREE.Mesh(
-    new THREE.TubeGeometry(curve, 24, radius, 12, false),
+    new THREE.TubeGeometry(curve, 28, radius, 12, false),
     new THREE.MeshStandardMaterial({ color, metalness, roughness })
   );
   m.castShadow = true;
   return m;
+}
+
+function extrudeSide(shape, depth, material, z) {
+  const mesh = new THREE.Mesh(
+    new THREE.ExtrudeGeometry(shape, {
+      depth,
+      bevelEnabled: true,
+      bevelThickness: 0.018,
+      bevelSize: 0.014,
+      bevelSegments: 4,
+      curveSegments: 18,
+    }),
+    material
+  );
+  mesh.position.z = z;
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  return mesh;
 }
 
 /**
@@ -84,78 +119,91 @@ export function buildOlaScooter({ anisotropy, brushedRoughness }) {
   const scooter = new THREE.Group();
   scooter.name = 'ola_scooter';
 
-  const bodyPaintMat = new THREE.MeshStandardMaterial({
-    color: '#e2e8f0',
-    roughness: 0.28,
-    metalness: 0.15,
+  const bodyPaintMat = new THREE.MeshPhysicalMaterial({
+    color: '#f1f5f9',
+    roughness: 0.22,
+    metalness: 0.18,
+    clearcoat: 0.72,
+    clearcoatRoughness: 0.18,
     transparent: true,
     opacity: 1,
   });
-  const accentPaintMat = new THREE.MeshStandardMaterial({
-    color: '#0ea5e9',
-    roughness: 0.26,
-    metalness: 0.2,
+  const accentPaintMat = new THREE.MeshPhysicalMaterial({
+    color: '#2563eb',
+    roughness: 0.24,
+    metalness: 0.22,
+    clearcoat: 0.6,
+    clearcoatRoughness: 0.2,
     transparent: true,
     opacity: 1,
   });
   const darkTrimMat = new THREE.MeshStandardMaterial({
     color: '#1e293b',
-    roughness: 0.72,
-    metalness: 0.12,
+    roughness: 0.62,
+    metalness: 0.18,
   });
   const seatLeatherMat = new THREE.MeshStandardMaterial({
-    color: '#0f172a',
-    roughness: 0.82,
-    metalness: 0.05,
+    color: '#111827',
+    roughness: 0.78,
+    metalness: 0.04,
     transparent: true,
     opacity: 1,
   });
+  const seatAccentMat = new THREE.MeshStandardMaterial({
+    color: '#334155',
+    roughness: 0.7,
+    metalness: 0.06,
+  });
   const tireMat = new THREE.MeshStandardMaterial({
-    color: '#111827',
-    roughness: 0.9,
-    metalness: 0.05,
+    color: '#0b1220',
+    roughness: 0.92,
+    metalness: 0.04,
   });
   const alloyMat = new THREE.MeshStandardMaterial({
-    color: '#cbd5e1',
+    color: '#d6dee8',
     roughnessMap: brushedRoughness,
-    roughness: 0.32,
-    metalness: 0.86,
+    roughness: 0.28,
+    metalness: 0.88,
   });
+  const lampMat = new THREE.MeshBasicMaterial({ color: '#e0f2fe' });
   const blueprintLineMat = new THREE.LineBasicMaterial({
     color: '#38bdf8',
     transparent: true,
     opacity: 0.85,
   });
 
-  // 1:1 S1 blueprint anchors around center x = -0.11m (1.359m wheelbase -> -0.7895m to +0.5695m)
   const baseZ = -0.22;
   const deckY = 0.52;
   const frontAxleX = -0.79;
   const rearAxleX = 0.57;
   const wheelR = 0.215;
 
-  // Front & Rear 12-inch wheels
-  const frontWheel = makeWheel(wheelR, 0.095, alloyMat, tireMat);
+  const frontWheel = makeWheel(wheelR, 0.1, alloyMat, tireMat, accentPaintMat);
   frontWheel.position.set(frontAxleX, deckY + wheelR, baseZ);
-  const rearWheel = makeWheel(wheelR, 0.115, alloyMat, tireMat);
+  const rearWheel = makeWheel(wheelR, 0.12, alloyMat, tireMat, accentPaintMat);
   rearWheel.position.set(rearAxleX, deckY + wheelR, baseZ);
   scooter.add(frontWheel, rearWheel);
 
-  // Center kickstand holding scooter upright on lift
-  for (const zSide of [-0.11, 0.11]) {
-    const standLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.17, 10), darkTrimMat);
-    standLeg.position.set(-0.08, deckY + 0.085, baseZ + zSide);
-    scooter.add(standLeg);
-  }
+  const stand = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.013, 0.2, 10), darkTrimMat);
+  stand.position.set(-0.02, deckY + 0.1, baseZ + 0.16);
+  stand.rotation.z = 0.18;
+  const standFoot = new THREE.Mesh(new RoundedBoxGeometry(0.07, 0.012, 0.04, 1, 0.004), darkTrimMat);
+  standFoot.position.set(0.02, deckY + 0.01, baseZ + 0.16);
+  scooter.add(stand, standFoot);
 
-  // Front forks (dual telescopic vs Gen 1 single-sided arm)
   const dualForkGroup = new THREE.Group();
-  for (const zFork of [-0.072, 0.072]) {
-    const fork = new THREE.Mesh(new THREE.CylinderGeometry(0.019, 0.021, 0.48, 14), alloyMat);
-    fork.position.set(frontAxleX + 0.07, deckY + 0.43, baseZ + zFork);
-    fork.rotation.z = -0.27;
-    dualForkGroup.add(fork);
+  for (const zFork of [-0.068, 0.068]) {
+    const fork = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.02, 0.5, 16), alloyMat);
+    fork.position.set(frontAxleX + 0.055, deckY + 0.42, baseZ + zFork);
+    fork.rotation.z = -0.24;
+    const slider = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.18, 16), darkTrimMat);
+    slider.position.set(frontAxleX + 0.03, deckY + 0.28, baseZ + zFork);
+    slider.rotation.z = -0.24;
+    dualForkGroup.add(fork, slider);
   }
+  const forkBrace = new THREE.Mesh(new RoundedBoxGeometry(0.04, 0.03, 0.16, 1, 0.006), darkTrimMat);
+  forkBrace.position.set(frontAxleX + 0.08, deckY + 0.58, baseZ);
+  dualForkGroup.add(forkBrace);
   const singleForkGroup = new THREE.Group();
   const monoArm = new THREE.Mesh(new RoundedBoxGeometry(0.055, 0.48, 0.045, 2, 0.01), alloyMat);
   monoArm.position.set(frontAxleX + 0.06, deckY + 0.43, baseZ + 0.085);
@@ -165,11 +213,12 @@ export function buildOlaScooter({ anisotropy, brushedRoughness }) {
   scooter.add(dualForkGroup, singleForkGroup);
 
   const frontFender = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.245, 0.245, 0.13, 24, 1, true, Math.PI * 0.96, Math.PI * 0.56),
-    new THREE.MeshStandardMaterial({
+    new THREE.CylinderGeometry(0.248, 0.248, 0.145, 28, 1, true, Math.PI * 0.92, Math.PI * 0.62),
+    new THREE.MeshPhysicalMaterial({
       color: accentPaintMat.color,
-      roughness: 0.26,
+      roughness: 0.24,
       metalness: 0.2,
+      clearcoat: 0.55,
       side: THREE.DoubleSide,
     })
   );
@@ -177,7 +226,6 @@ export function buildOlaScooter({ anisotropy, brushedRoughness }) {
   frontFender.position.set(frontAxleX, deckY + wheelR, baseZ);
   scooter.add(frontFender);
 
-  // Exterior Body Shell group (becomes translucent + wireframe in Blueprint X-Ray mode)
   const shellMeshes = [];
   const wireframeGroup = new THREE.Group();
   wireframeGroup.visible = false;
@@ -186,96 +234,85 @@ export function buildOlaScooter({ anisotropy, brushedRoughness }) {
   function addShellMesh(mesh) {
     shellMeshes.push(mesh);
     scooter.add(mesh);
-    const edges = new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry, 24), blueprintLineMat);
+    const edges = new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry, 18), blueprintLineMat);
     edges.position.copy(mesh.position);
     edges.rotation.copy(mesh.rotation);
     wireframeGroup.add(edges);
   }
 
-  // Sculpted Ola Front Apron matching ~1899mm overall length silhouette
   const apronShape = new THREE.Shape();
-  apronShape.moveTo(-0.74, deckY + 0.28);
-  apronShape.quadraticCurveTo(-0.85, deckY + 0.58, -0.66, deckY + 0.87);
-  apronShape.lineTo(-0.52, deckY + 0.87);
-  apronShape.quadraticCurveTo(-0.63, deckY + 0.58, -0.56, deckY + 0.23);
+  apronShape.moveTo(-0.8, deckY + 0.24);
+  apronShape.bezierCurveTo(-0.92, deckY + 0.46, -0.9, deckY + 0.74, -0.72, deckY + 0.94);
+  apronShape.lineTo(-0.52, deckY + 0.96);
+  apronShape.bezierCurveTo(-0.6, deckY + 0.72, -0.58, deckY + 0.44, -0.48, deckY + 0.26);
+  apronShape.lineTo(-0.64, deckY + 0.2);
   apronShape.closePath();
-  const frontApron = new THREE.Mesh(
-    new THREE.ExtrudeGeometry(apronShape, {
-      depth: 0.3,
-      bevelEnabled: true,
-      bevelThickness: 0.03,
-      bevelSize: 0.025,
-      bevelSegments: 3,
-    }),
-    bodyPaintMat
-  );
-  frontApron.position.z = baseZ - 0.15;
-  frontApron.castShadow = true;
-  addShellMesh(frontApron);
+  addShellMesh(extrudeSide(apronShape, 0.32, bodyPaintMat, baseZ - 0.16));
 
-  // Signature Ola "Smile" LED Halo Headlight + DRL rings
-  const headlightBezel = new THREE.Mesh(
-    new RoundedBoxGeometry(0.04, 0.11, 0.22, 2, 0.015),
-    darkTrimMat
-  );
-  headlightBezel.position.set(-0.78, deckY + 0.7, baseZ);
-  headlightBezel.rotation.z = -0.22;
-  const drlRing = new THREE.Mesh(
-    new THREE.TorusGeometry(0.065, 0.009, 10, 28),
-    new THREE.MeshBasicMaterial({ color: '#e0f2fe' })
-  );
+  const apronAccent = new THREE.Mesh(new RoundedBoxGeometry(0.03, 0.42, 0.08, 2, 0.01), accentPaintMat);
+  apronAccent.position.set(-0.72, deckY + 0.52, baseZ);
+  apronAccent.rotation.z = -0.18;
+  addShellMesh(apronAccent);
+
+  const headlightHousing = new THREE.Mesh(new RoundedBoxGeometry(0.05, 0.13, 0.24, 3, 0.02), darkTrimMat);
+  headlightHousing.position.set(-0.8, deckY + 0.72, baseZ);
+  headlightHousing.rotation.z = -0.2;
+  const drlRing = new THREE.Mesh(new THREE.TorusGeometry(0.07, 0.008, 12, 36), lampMat);
   drlRing.rotation.y = Math.PI / 2;
-  drlRing.position.set(-0.805, deckY + 0.7, baseZ);
-  scooter.add(headlightBezel, drlRing);
+  drlRing.position.set(-0.828, deckY + 0.72, baseZ);
+  const projector = new THREE.Mesh(new THREE.CircleGeometry(0.038, 24), lampMat);
+  projector.rotation.y = Math.PI / 2;
+  projector.position.set(-0.83, deckY + 0.72, baseZ);
+  scooter.add(headlightHousing, drlRing, projector);
 
-  // Steering stem, 850mm width handlebars, 7" MoveOS touchscreen dash, mirrors (~1288mm top height)
-  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.042, 0.24, 16), darkTrimMat);
-  stem.position.set(-0.6, deckY + 0.9, baseZ);
-  stem.rotation.z = -0.2;
-  const handleBar = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.74, 16), alloyMat);
+  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.038, 0.24, 16), darkTrimMat);
+  stem.position.set(-0.57, deckY + 0.94, baseZ);
+  stem.rotation.z = -0.16;
+  const handleBar = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.013, 0.7, 16), alloyMat);
   handleBar.rotation.x = Math.PI / 2;
-  handleBar.position.set(-0.58, deckY + 0.99, baseZ);
+  handleBar.position.set(-0.54, deckY + 1.03, baseZ);
+  const barCowl = new THREE.Mesh(new RoundedBoxGeometry(0.07, 0.045, 0.28, 2, 0.012), bodyPaintMat);
+  barCowl.position.set(-0.55, deckY + 1.05, baseZ);
+  barCowl.rotation.z = -0.18;
+  addShellMesh(barCowl);
 
-  const dashHousing = new THREE.Mesh(new RoundedBoxGeometry(0.09, 0.11, 0.2, 2, 0.015), darkTrimMat);
-  dashHousing.position.set(-0.59, deckY + 1.01, baseZ);
+  const dashHousing = new THREE.Mesh(new RoundedBoxGeometry(0.07, 0.11, 0.2, 3, 0.016), darkTrimMat);
+  dashHousing.position.set(-0.56, deckY + 1.06, baseZ);
   dashHousing.rotation.z = -0.38;
   const dashScreen = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.16, 0.085),
+    new THREE.PlaneGeometry(0.18, 0.095),
     new THREE.MeshBasicMaterial({ map: makeDashTexture(anisotropy) })
   );
   dashScreen.rotation.y = Math.PI / 2;
   dashScreen.rotation.x = -0.38;
-  dashScreen.position.set(-0.542, deckY + 1.015, baseZ);
-
-  const visor = new THREE.Mesh(new RoundedBoxGeometry(0.03, 0.14, 0.22, 2, 0.01), darkTrimMat);
-  visor.position.set(-0.65, deckY + 1.06, baseZ);
-  visor.rotation.z = -0.32;
+  dashScreen.position.set(-0.52, deckY + 1.065, baseZ);
 
   for (const zGrip of [-0.34, 0.34]) {
-    const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.021, 0.021, 0.13, 14), darkTrimMat);
+    const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.019, 0.021, 0.11, 16), darkTrimMat);
     grip.rotation.x = Math.PI / 2;
-    grip.position.set(-0.58, deckY + 0.99, baseZ + zGrip);
-    const mirrorStem = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.007, 0.16, 10), darkTrimMat);
-    mirrorStem.position.set(-0.58, deckY + 1.07, baseZ + zGrip * 0.88);
-    const mirrorHead = new THREE.Mesh(new RoundedBoxGeometry(0.03, 0.07, 0.11, 2, 0.01), darkTrimMat);
-    mirrorHead.position.set(-0.58, deckY + 1.15, baseZ + zGrip * 0.98);
-    scooter.add(grip, mirrorStem, mirrorHead);
+    grip.position.set(-0.54, deckY + 1.03, baseZ + zGrip);
+    const lever = new THREE.Mesh(new RoundedBoxGeometry(0.09, 0.012, 0.018, 1, 0.003), alloyMat);
+    lever.position.set(-0.5, deckY + 1.015, baseZ + zGrip * 0.78);
+    const mirrorStem = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.007, 0.14, 10), alloyMat);
+    mirrorStem.position.set(-0.54, deckY + 1.12, baseZ + zGrip * 0.92);
+    const mirrorHead = new THREE.Mesh(new RoundedBoxGeometry(0.022, 0.07, 0.11, 2, 0.012), bodyPaintMat);
+    mirrorHead.position.set(-0.54, deckY + 1.2, baseZ + zGrip);
+    scooter.add(grip, lever, mirrorStem, mirrorHead);
   }
-  scooter.add(stem, handleBar, dashHousing, dashScreen, visor);
+  scooter.add(stem, handleBar, dashHousing, dashScreen);
 
-  // Tubular Etergo-derived underfloor cradle frame (160mm clearance above deckY)
   const chassisGroup = new THREE.Group();
-  for (const zRail of [-0.17, 0.17]) {
+  for (const zRail of [-0.16, 0.16]) {
     chassisGroup.add(
       makeTube(
         [
-          new THREE.Vector3(-0.58, deckY + 0.62, baseZ + zRail * 0.45),
-          new THREE.Vector3(-0.54, deckY + 0.19, baseZ + zRail),
-          new THREE.Vector3(-0.04, deckY + 0.18, baseZ + zRail),
-          new THREE.Vector3(0.32, deckY + 0.46, baseZ + zRail * 0.9),
-          new THREE.Vector3(0.68, deckY + 0.5, baseZ + zRail * 0.7),
+          new THREE.Vector3(-0.56, deckY + 0.6, baseZ + zRail * 0.4),
+          new THREE.Vector3(-0.52, deckY + 0.18, baseZ + zRail),
+          new THREE.Vector3(-0.02, deckY + 0.17, baseZ + zRail),
+          new THREE.Vector3(0.34, deckY + 0.44, baseZ + zRail * 0.9),
+          new THREE.Vector3(0.66, deckY + 0.48, baseZ + zRail * 0.7),
         ],
-        0.015,
+        0.014,
         '#64748b',
         0.65,
         0.4
@@ -284,16 +321,19 @@ export function buildOlaScooter({ anisotropy, brushedRoughness }) {
   }
   scooter.add(chassisGroup);
 
-  // Flat Floorboard shell (160mm ground clearance) + contoured banana-pack lower cradle
-  const floorboardFrame = new THREE.Mesh(new RoundedBoxGeometry(0.74, 0.085, 0.4, 3, 0.015), darkTrimMat);
-  floorboardFrame.position.set(-0.26, deckY + 0.2, baseZ);
-  floorboardFrame.castShadow = true;
-  const floorCoverOpen = new THREE.Mesh(new RoundedBoxGeometry(0.54, 0.02, 0.32, 2, 0.006), darkTrimMat);
-  floorCoverOpen.position.set(-0.34, deckY + 0.32, baseZ - 0.24);
-  floorCoverOpen.rotation.x = -1.1;
-  scooter.add(floorboardFrame, floorCoverOpen);
+  const floorboard = new THREE.Mesh(new RoundedBoxGeometry(0.78, 0.07, 0.42, 3, 0.018), darkTrimMat);
+  floorboard.position.set(-0.24, deckY + 0.195, baseZ);
+  floorboard.castShadow = true;
+  const floorInset = new THREE.Mesh(
+    new RoundedBoxGeometry(0.7, 0.012, 0.34, 2, 0.006),
+    new THREE.MeshStandardMaterial({ color: '#0f172a', roughness: 0.85 })
+  );
+  floorInset.position.set(-0.24, deckY + 0.232, baseZ);
+  const floorCoverOpen = new THREE.Mesh(new RoundedBoxGeometry(0.5, 0.018, 0.3, 2, 0.006), accentPaintMat);
+  floorCoverOpen.position.set(-0.32, deckY + 0.34, baseZ - 0.22);
+  floorCoverOpen.rotation.x = -1.05;
+  scooter.add(floorboard, floorInset, floorCoverOpen);
 
-  // Internal DC-DC Converter (HV -> 12V) + Underfloor BMS Busbar detail
   const dcdcBox = new THREE.Mesh(
     new RoundedBoxGeometry(0.11, 0.055, 0.12, 2, 0.008),
     new THREE.MeshStandardMaterial({ color: '#475569', metalness: 0.7, roughness: 0.32 })
@@ -301,17 +341,16 @@ export function buildOlaScooter({ anisotropy, brushedRoughness }) {
   dcdcBox.position.set(-0.46, deckY + 0.33, baseZ - 0.04);
   scooter.add(dcdcBox);
 
-  // Variant Powertrains: Gen 3 Chain + Integrated MCU | Gen 2 Belt | Hub Motor
   const midDriveGroup = new THREE.Group();
-  const midMotor = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.095, 0.14, 20), alloyMat);
+  const midMotor = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.095, 0.14, 22), alloyMat);
   midMotor.rotation.x = Math.PI / 2;
   midMotor.position.set(0.18, deckY + 0.26, baseZ);
-  const driveGuard = new THREE.Mesh(new RoundedBoxGeometry(0.42, 0.08, 0.045, 2, 0.015), darkTrimMat);
-  driveGuard.position.set(0.38, deckY + 0.23, baseZ + 0.11);
-  driveGuard.rotation.z = -0.1;
+  const chainCover = new THREE.Mesh(new RoundedBoxGeometry(0.46, 0.1, 0.05, 2, 0.016), darkTrimMat);
+  chainCover.position.set(0.38, deckY + 0.24, baseZ + 0.12);
+  chainCover.rotation.z = -0.08;
   const integratedMcuFin = new THREE.Mesh(new RoundedBoxGeometry(0.14, 0.09, 0.16, 2, 0.01), alloyMat);
   integratedMcuFin.position.set(0.24, deckY + 0.37, baseZ - 0.03);
-  midDriveGroup.add(midMotor, driveGuard, integratedMcuFin);
+  midDriveGroup.add(midMotor, chainCover, integratedMcuFin);
 
   const hubMotorRing = new THREE.Mesh(
     new THREE.CylinderGeometry(0.13, 0.13, 0.12, 24),
@@ -322,60 +361,56 @@ export function buildOlaScooter({ anisotropy, brushedRoughness }) {
   hubMotorRing.visible = false;
   scooter.add(midDriveGroup, hubMotorRing);
 
-  // Sculpted Ola Rear Body Shell + 34L Under-Seat Service Bay + Hinged Seat (0.791m closed height)
-  // Sculpted Ola Rear Body Fairing (ExtrudeGeometry side silhouette with curved tail & wheel arch)
   const rearShape = new THREE.Shape();
-  rearShape.moveTo(0.02, deckY + 0.22);
-  rearShape.quadraticCurveTo(-0.02, deckY + 0.48, 0.08, deckY + 0.53);
-  rearShape.lineTo(0.68, deckY + 0.51);
-  rearShape.quadraticCurveTo(0.84, deckY + 0.49, 0.81, deckY + 0.34);
-  rearShape.quadraticCurveTo(0.75, deckY + 0.27, 0.69, deckY + 0.34);
-  rearShape.quadraticCurveTo(0.57, deckY + 0.47, 0.44, deckY + 0.31);
-  rearShape.quadraticCurveTo(0.32, deckY + 0.22, 0.02, deckY + 0.22);
+  rearShape.moveTo(-0.02, deckY + 0.24);
+  rearShape.bezierCurveTo(-0.04, deckY + 0.52, 0.08, deckY + 0.62, 0.2, deckY + 0.6);
+  rearShape.lineTo(0.56, deckY + 0.58);
+  rearShape.bezierCurveTo(0.76, deckY + 0.54, 0.88, deckY + 0.44, 0.84, deckY + 0.32);
+  rearShape.quadraticCurveTo(0.78, deckY + 0.22, 0.7, deckY + 0.28);
+  rearShape.quadraticCurveTo(0.56, deckY + 0.46, 0.42, deckY + 0.28);
+  rearShape.quadraticCurveTo(0.28, deckY + 0.2, -0.02, deckY + 0.24);
   rearShape.closePath();
+  addShellMesh(extrudeSide(rearShape, 0.38, bodyPaintMat, baseZ - 0.19));
 
-  const rearLowerBody = new THREE.Mesh(
-    new THREE.ExtrudeGeometry(rearShape, {
-      depth: 0.36,
-      bevelEnabled: true,
-      bevelThickness: 0.032,
-      bevelSize: 0.024,
-      bevelSegments: 3,
-    }),
-    bodyPaintMat
-  );
-  rearLowerBody.position.z = baseZ - 0.18;
-  rearLowerBody.castShadow = true;
-  addShellMesh(rearLowerBody);
-
-  const rearAccentStripe = new THREE.Mesh(new RoundedBoxGeometry(0.56, 0.038, 0.41, 2, 0.01), accentPaintMat);
-  rearAccentStripe.position.set(0.36, deckY + 0.46, baseZ);
-  rearAccentStripe.rotation.z = -0.04;
-  addShellMesh(rearAccentStripe);
+  const rearAccent = new THREE.Mesh(new RoundedBoxGeometry(0.5, 0.03, 0.4, 2, 0.01), accentPaintMat);
+  rearAccent.position.set(0.34, deckY + 0.48, baseZ);
+  rearAccent.rotation.z = -0.05;
+  addShellMesh(rearAccent);
 
   const tailLight = new THREE.Mesh(
-    new RoundedBoxGeometry(0.03, 0.04, 0.2, 2, 0.01),
+    new RoundedBoxGeometry(0.028, 0.045, 0.22, 2, 0.01),
     new THREE.MeshBasicMaterial({ color: '#ef4444' })
   );
-  tailLight.position.set(0.815, deckY + 0.42, baseZ);
+  tailLight.position.set(0.845, deckY + 0.4, baseZ);
+  const grabRail = new THREE.Mesh(new THREE.TorusGeometry(0.09, 0.012, 10, 20, Math.PI), alloyMat);
+  grabRail.rotation.y = Math.PI / 2;
+  grabRail.rotation.z = Math.PI;
+  grabRail.position.set(0.72, deckY + 0.58, baseZ);
+  scooter.add(tailLight, grabRail);
 
   const seatGroup = new THREE.Group();
-  seatGroup.position.set(0.04, deckY + 0.56, baseZ);
-  seatGroup.rotation.z = 0.72;
-  const seatMesh = new THREE.Mesh(new RoundedBoxGeometry(0.66, 0.09, 0.32, 3, 0.028), seatLeatherMat);
-  seatMesh.position.set(0.33, 0.04, 0);
+  seatGroup.position.set(0.04, deckY + 0.6, baseZ);
+  seatGroup.rotation.z = 0.04;
+  const seatMesh = new THREE.Mesh(new RoundedBoxGeometry(0.6, 0.07, 0.28, 4, 0.028), seatLeatherMat);
+  seatMesh.position.set(0.3, 0.035, 0);
   seatMesh.castShadow = true;
-  seatGroup.add(seatMesh);
+  const seatInsert = new THREE.Mesh(new RoundedBoxGeometry(0.32, 0.022, 0.18, 2, 0.01), seatAccentMat);
+  seatInsert.position.set(0.26, 0.078, 0);
+  seatGroup.add(seatMesh, seatInsert);
   shellMeshes.push(seatMesh);
 
-  for (const zArm of [-0.09, 0.09]) {
-    const swing = new THREE.Mesh(new RoundedBoxGeometry(0.42, 0.055, 0.035, 2, 0.008), alloyMat);
-    swing.position.set(0.42, deckY + 0.21, baseZ + zArm);
+  const rearShock = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.22, 12), alloyMat);
+  rearShock.position.set(0.42, deckY + 0.34, baseZ - 0.12);
+  rearShock.rotation.z = 0.35;
+  scooter.add(rearShock);
+
+  for (const zArm of [-0.1, 0.1]) {
+    const swing = new THREE.Mesh(new RoundedBoxGeometry(0.4, 0.045, 0.03, 2, 0.008), alloyMat);
+    swing.position.set(0.4, deckY + 0.2, baseZ + zArm);
     scooter.add(swing);
   }
-  scooter.add(tailLight, seatGroup);
+  scooter.add(seatGroup);
 
-  // HV orange conduit + 12V CAN/LIN auxiliary harness
   scooter.add(
     makeTube(
       [
@@ -407,7 +442,6 @@ export function buildOlaScooter({ anisotropy, brushedRoughness }) {
     )
   );
 
-  // Blueprint Dimension Overlay (1359mm Wheelbase + 1899mm Length + 160mm Clearance)
   const blueprintOverlay = new THREE.Group();
   blueprintOverlay.visible = false;
   const wbLine = new THREE.Line(
@@ -440,10 +474,10 @@ export function buildOlaScooter({ anisotropy, brushedRoughness }) {
     midDriveGroup.visible = !isHub;
     hubMotorRing.visible = isHub;
     integratedMcuFin.visible = variant === 'gen3';
-    driveGuard.material.color.set(variant === 'gen3' ? '#334155' : '#1e293b');
-    accentPaintMat.color.set(
-      variant === 'gen3' ? '#0ea5e9' : variant === 'hub' ? '#10b981' : isGen1 ? '#f97316' : '#6366f1'
-    );
+    chainCover.material.color.set(variant === 'gen3' ? '#334155' : '#1e293b');
+    const accent = variant === 'gen3' ? '#2563eb' : variant === 'hub' ? '#10b981' : isGen1 ? '#f97316' : '#6366f1';
+    accentPaintMat.color.set(accent);
+    frontFender.material.color.set(accent);
   }
 
   return {

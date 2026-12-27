@@ -17,19 +17,20 @@ export function computeVRTSS(report) {
 
   let cursor = 0;
   let okCount = 0;
+  const unusedOk = [];
+  const catchUp = () => {
+    while (cursor < expected.length) {
+      const idx = unusedOk.indexOf(expected[cursor]);
+      if (idx === -1) break;
+      unusedOk.splice(idx, 1);
+      cursor += 1;
+    }
+  };
   for (const entry of log) {
     if (!entry.ok) continue;
     okCount += 1;
-    if (cursor < expected.length && entry.action === expected[cursor]) {
-      cursor += 1;
-    } else if (
-      report?.trap === 'charger' &&
-      entry.action === ACTIONS.UNPLUG_CHARGER &&
-      expected.includes(ACTIONS.UNPLUG_CHARGER)
-    ) {
-      // Allow spotting and unplugging the charger either before or after main battery disconnect
-      cursor += 1;
-    }
+    unusedOk.push(entry.action);
+    catchUp();
   }
 
   const X = expected.length ? Math.min(1, cursor / expected.length) : 0;

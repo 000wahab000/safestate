@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import CameraControls from 'camera-controls';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
@@ -13,8 +12,18 @@ import { makeBrushedMetalMap, makeEsdMatTexture } from './materials.js';
 import { buildHangarAndLift } from './hangar.js';
 import { buildOlaScooter } from './olaScooter.js';
 import { createPhysicsWorld } from './physics.js';
+import {
+  applyCamera,
+  applyLook,
+  applyMove,
+  applyStickMove,
+  applyStickTurn,
+  applyXrRig,
+  createLocomotionState,
+  teleportToLook,
+} from './locomotion.js';
+import { computeVRTSS } from '../ui/assessment.js';
 
-CameraControls.install({ THREE });
 THREE.BufferGeometry.prototype.computeBoundsTree = computeBoundsTree;
 THREE.BufferGeometry.prototype.disposeBoundsTree = disposeBoundsTree;
 THREE.Mesh.prototype.raycast = acceleratedRaycast;
@@ -65,7 +74,7 @@ function makeLabelSprite(text, anisotropy) {
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = anisotropy;
   const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, depthTest: true }));
-  sprite.scale.set(0.35, 0.086, 1);
+  sprite.scale.set(0.26, 0.064, 1);
   sprite.renderOrder = 10;
 
   return {
@@ -140,9 +149,9 @@ function drawMeterScreen(screen, reading) {
   ctx.fillStyle = '#0f172a';
   ctx.fillRect(0, 0, 512, 256);
   ctx.fillStyle = reading && reading !== '---' && reading !== '0.0 V' ? '#fde047' : '#a3e635';
-  ctx.fillRect(18, 18, 476, 220);
+  ctx.fillRect(12, 12, 488, 232);
   ctx.fillStyle = '#020617';
-  ctx.font = 'bold 92px ui-monospace, monospace';
+  ctx.font = 'bold 118px ui-monospace, monospace';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText(reading || '---', 256, 132);
@@ -152,13 +161,13 @@ function drawMeterScreen(screen, reading) {
 function makeSpatialBoard(anisotropy) {
   const canvas = document.createElement('canvas');
   canvas.width = 1024;
-  canvas.height = 512;
+  canvas.height = 640;
   const ctx = canvas.getContext('2d');
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = anisotropy;
   const mesh = new THREE.Mesh(
-    new THREE.PlaneGeometry(1.35, 0.5),
+    new THREE.PlaneGeometry(1.35, 0.72),
     new THREE.MeshBasicMaterial({ map: texture, transparent: true })
   );
   return { mesh, ctx, texture };
@@ -167,26 +176,64 @@ function makeSpatialBoard(anisotropy) {
 function drawSpatialBoard(board, view) {
   const { ctx, texture } = board;
   ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
-  ctx.fillRect(0, 0, 1024, 512);
+  ctx.fillRect(0, 0, 1024, 640);
   ctx.strokeStyle = view.done ? (view.verdict === 'SAFE' ? '#22c55e' : '#ef4444') : '#38bdf8';
   ctx.lineWidth = 10;
-  ctx.strokeRect(8, 8, 1008, 496);
+  ctx.strokeRect(8, 8, 1008, 624);
 
   ctx.fillStyle = '#94a3b8';
   ctx.font = 'bold 34px system-ui, sans-serif';
-  ctx.fillText(`SAFESTATE  |  ${view.mode.toUpperCase()}  |  ${view.elapsedSeconds}s`, 40, 76);
+  ctx.fillText(`SAFESTATE  |  ${view.mode.toUpperCase()}  |  ${view.elapsedSeconds}s`, 40, 70);
 
   ctx.fillStyle = view.voltage && view.voltage > 0 ? '#facc15' : '#a3e635';
-  ctx.font = 'bold 76px ui-monospace, monospace';
-  ctx.fillText(`METER: ${view.meterReading}`, 40, 198);
+  ctx.font = 'bold 68px ui-monospace, monospace';
+  ctx.fillText(`METER: ${view.meterReading}`, 40, 168);
 
   ctx.fillStyle = '#f8fafc';
-  ctx.font = '38px system-ui, sans-serif';
-  ctx.fillText((view.message || '').slice(0, 48), 40, 326);
+  ctx.font = '34px system-ui, sans-serif';
+  ctx.fillText((view.message || '').slice(0, 52), 40, 250);
   if (view.hintText) {
     ctx.fillStyle = '#fde68a';
-    ctx.fillText(`HINT: ${view.hintText.slice(0, 48)}`, 40, 424);
+    ctx.fillText(`HINT: ${view.hintText.slice(0, 52)}`, 40, 304);
   }
+  if (view.done) {
+    const score = view.report ? computeVRTSS(view.report) : null;
+    ctx.fillStyle = view.verdict === 'SAFE' ? '#86efac' : '#fca5a5';
+    ctx.font = 'bold 40px system-ui, sans-serif';
+    ctx.fillText(`${view.verdict || ''}  ${view.grade || ''}`, 40, 360);
+    if (score) {
+      ctx.fillStyle = '#7dd3fc';
+      ctx.fillText(`VRTSS ${Math.round(score.vrtss * 100)}%`, 40, 414);
+    }
+  } else {
+    ctx.fillStyle = '#16a34a';
+    ctx.fillRect(40, 430, 280, 58);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 32px system-ui, sans-serif';
+    ctx.fillText('SAFE TO WORK', 68, 470);
+    if (view.mode === 'practice') {
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(360, 430, 240, 58);
+      ctx.strokeStyle = '#94a3b8';
+      ctx.strokeRect(360, 430, 240, 58);
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillText('NEED HINT', 400, 470);
+    }
+  }
+
+  ctx.fillStyle = view.mode === 'practice' ? '#0284c7' : '#1e293b';
+  ctx.fillRect(40, 546, 220, 58);
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = 'bold 30px system-ui, sans-serif';
+  ctx.fillText('PRACTICE', 78, 584);
+  ctx.fillStyle = view.mode === 'test' ? '#0284c7' : '#1e293b';
+  ctx.fillRect(280, 546, 180, 58);
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillText('TEST', 332, 584);
+  ctx.fillStyle = '#334155';
+  ctx.fillRect(480, 546, 200, 58);
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillText('RESET', 530, 584);
   texture.needsUpdate = true;
 }
 
@@ -200,7 +247,7 @@ function makeTube(points, radius, color) {
   return m;
 }
 
-export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
+export function createWorkbench(canvas, xrMount, { onAction, onHover, onRequestHint, onStartRound }) {
   const renderer = new THREE.WebGLRenderer({
     canvas,
     antialias: true,
@@ -229,23 +276,23 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
   scene.environment = envTex;
   scene.environmentIntensity = 0.9;
 
-  const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.05, 45);
-  camera.position.copy(CAMERA_PRESETS.overview.pos);
-
-  const controls = new CameraControls(camera, canvas);
-  controls.maxPolarAngle = Math.PI * 0.485;
-  controls.minDistance = 1.05;
-  controls.maxDistance = 5.4;
-  controls.smoothTime = 0.25;
-  controls.setLookAt(
-    CAMERA_PRESETS.overview.pos.x,
-    CAMERA_PRESETS.overview.pos.y,
-    CAMERA_PRESETS.overview.pos.z,
-    CAMERA_PRESETS.overview.target.x,
-    CAMERA_PRESETS.overview.target.y,
-    CAMERA_PRESETS.overview.target.z,
-    false
+  const camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.05, 45);
+  const playerRig = new THREE.Group();
+  playerRig.name = 'player_rig';
+  scene.add(playerRig);
+  playerRig.add(camera);
+  const locomotion = createLocomotionState();
+  teleportToLook(locomotion, CAMERA_PRESETS.overview.pos, CAMERA_PRESETS.overview.target);
+  applyCamera(camera, locomotion, playerRig);
+  const pressedKeys = Object.create(null);
+  let pointerLocked = false;
+  const xrVignette = new THREE.Mesh(
+    new THREE.PlaneGeometry(2.4, 1.6),
+    new THREE.MeshBasicMaterial({ color: '#ef4444', transparent: true, opacity: 0, depthTest: false })
   );
+  xrVignette.position.set(0, 0, -0.6);
+  xrVignette.renderOrder = 20;
+  camera.add(xrVignette);
 
   // Hangar key light + cool side fill
   const keyLight = new THREE.DirectionalLight(0xfffbeb, 1.6);
@@ -458,11 +505,11 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
   const meterScreen = makeMeterScreen(maxAnisotropy);
   drawMeterScreen(meterScreen, '---');
   const screenMesh = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.165, 0.088),
-    new THREE.MeshBasicMaterial({ map: meterScreen.texture })
+    new THREE.PlaneGeometry(0.2, 0.11),
+    new THREE.MeshBasicMaterial({ map: meterScreen.texture, side: THREE.DoubleSide })
   );
-  screenMesh.rotation.x = -Math.PI / 2;
-  screenMesh.position.set(0, 0.03, -0.07);
+  screenMesh.rotation.x = -1.15;
+  screenMesh.position.set(0, 0.07, 0.02);
   const meterDial = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.042, 0.018, 20), darkTrimMat);
   meterDial.position.set(0, 0.033, 0.04);
   meterStand.add(meterBody, screenMesh, meterDial);
@@ -471,7 +518,7 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
     'meter',
     meterGroup,
     'Multimeter',
-    new THREE.Vector3(0.45, 0.98, 0.84),
+    new THREE.Vector3(0.62, 1.08, 0.78),
     new THREE.Vector3(0.45, 0.83, 0.68),
     [meterBody, meterDial]
   );
@@ -616,9 +663,27 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
 
   // Spatial 3D board for XR mode
   const spatialBoard = makeSpatialBoard(maxAnisotropy);
-  spatialBoard.mesh.position.set(0, 1.82, -0.78);
+  spatialBoard.mesh.position.set(1.15, 1.45, 0.15);
+  spatialBoard.mesh.rotation.y = -0.55;
   spatialBoard.mesh.visible = false;
   worldGroup.add(spatialBoard.mesh);
+
+  function makeBoardHit(key, x, y, w, h) {
+    const hit = new THREE.Mesh(
+      new THREE.PlaneGeometry(w, h),
+      new THREE.MeshBasicMaterial({ transparent: true, opacity: 0 })
+    );
+    hit.position.set(x, y, 0.01);
+    hit.userData.objectKey = key;
+    return hit;
+  }
+  const xrDeclareHit = makeBoardHit('xr_declare', -0.34, -0.04, 0.38, 0.08);
+  const xrHintHit = makeBoardHit('xr_hint', 0.14, -0.04, 0.32, 0.08);
+  const xrPracticeHit = makeBoardHit('xr_practice', -0.48, -0.29, 0.3, 0.08);
+  const xrTestHit = makeBoardHit('xr_test', -0.19, -0.29, 0.24, 0.08);
+  const xrResetHit = makeBoardHit('xr_reset', 0.09, -0.29, 0.27, 0.08);
+  spatialBoard.mesh.add(xrDeclareHit, xrHintHit, xrPracticeHit, xrTestHit, xrResetHit);
+  interactiveMeshes.push(xrDeclareHit, xrHintHit, xrPracticeHit, xrTestHit, xrResetHit);
 
   if (xrMount) {
     const arBtn = ARButton.createButton(renderer, { optionalFeatures: ['local-floor', 'hit-test'] });
@@ -684,6 +749,20 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
       xrRaycaster.setFromXRController(ctrl);
       const hits = xrRaycaster.intersectObjects(interactiveMeshes, false);
       const key = firstVisibleKey(hits);
+      if (key === 'xr_declare') {
+        dispatchWithEffects(ACTIONS.DECLARE_SAFE);
+        return;
+      }
+      if (key === 'xr_hint') {
+        if (currentView?.mode === 'practice' && !currentView.done) onRequestHint?.();
+        return;
+      }
+      if (key === 'xr_practice' || key === 'xr_test' || key === 'xr_reset') {
+        const trap = currentView?.trap || 'charger';
+        const mode = key === 'xr_test' ? 'test' : key === 'xr_practice' ? 'practice' : currentView?.mode || 'practice';
+        onStartRound?.(mode, trap);
+        return;
+      }
       const action = resolveAction(key);
       if (action) dispatchWithEffects(action);
     });
@@ -691,15 +770,30 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
     return ctrl;
   });
 
+  const stageGroup = new THREE.Group();
+  scene.add(stageGroup);
+  stageGroup.add(roomGroup);
+  stageGroup.add(worldGroup);
+
   renderer.xr.addEventListener('sessionstart', () => {
-    roomGroup.visible = false;
+    roomGroup.visible = true;
     spatialBoard.mesh.visible = true;
-    worldGroup.position.set(0, -0.15, -1.55);
+    worldGroup.position.set(0, 0, 0);
+    stageGroup.position.set(0, 0, 0);
+    teleportToLook(locomotion, CAMERA_PRESETS.overview.pos, CAMERA_PRESETS.overview.target);
+    applyXrRig(playerRig, camera, locomotion);
+    const session = renderer.xr.getSession();
+    session?.requestReferenceSpace?.('local-floor')?.then((space) => {
+      renderer.xr.setReferenceSpace(space);
+    }).catch(() => {});
   });
   renderer.xr.addEventListener('sessionend', () => {
     roomGroup.visible = true;
     spatialBoard.mesh.visible = false;
     worldGroup.position.set(0, 0, 0);
+    stageGroup.position.set(0, 0, 0);
+    xrVignette.material.opacity = 0;
+    applyCamera(camera, locomotion, playerRig);
   });
 
   let currentView = null;
@@ -741,6 +835,8 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
         return ACTIONS.CHECK_KNOWN_SOURCE;
       case 'work_point':
         return ACTIONS.TEST_WORK_POINT;
+      case 'xr_declare':
+        return ACTIONS.DECLARE_SAFE;
       default:
         return null;
     }
@@ -749,6 +845,7 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
   function triggerHazardFlash() {
     sparkLife = 0.9;
     sparkLight.intensity = 10;
+    xrVignette.material.opacity = 0.42;
     playSparkZap();
     for (let i = 0; i < sparkCount; i++) {
       const m = sparkMeshes[i];
@@ -780,19 +877,37 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
     return firstVisibleKey(raycaster.intersectObjects(interactiveMeshes, false));
   }
 
+  function pickCenter() {
+    pointer.set(0, 0);
+    raycaster.setFromCamera(pointer, camera);
+    return firstVisibleKey(raycaster.intersectObjects(interactiveMeshes, false));
+  }
+
+  function hoverFromKey(key, clientX, clientY) {
+    hoveredKey = key;
+    const actionable = key && resolveAction(key);
+    canvas.style.cursor = pointerLocked ? 'none' : actionable ? 'pointer' : 'grab';
+    if (onHover) {
+      onHover(key && OBJECT_DISPLAY[key] ? { key, ...OBJECT_DISPLAY[key], clientX, clientY } : null);
+    }
+  }
+
   canvas.addEventListener('pointerdown', (e) => {
     downPos = { x: e.clientX, y: e.clientY };
+    if (!renderer.xr.isPresenting && !pointerLocked) {
+      canvas.requestPointerLock?.();
+    }
   });
 
   canvas.addEventListener('pointermove', (e) => {
     if (renderer.xr.isPresenting) return;
-    const key = pickAtClient(e.clientX, e.clientY);
-    hoveredKey = key;
-    const actionable = key && resolveAction(key);
-    canvas.style.cursor = actionable ? 'pointer' : 'grab';
-    if (onHover) {
-      onHover(key ? { key, ...OBJECT_DISPLAY[key], clientX: e.clientX, clientY: e.clientY } : null);
+    if (pointerLocked) {
+      applyLook(locomotion, e.movementX, e.movementY);
+      applyCamera(camera, locomotion, playerRig);
+      hoverFromKey(pickCenter(), window.innerWidth / 2, window.innerHeight / 2);
+      return;
     }
+    hoverFromKey(pickAtClient(e.clientX, e.clientY), e.clientX, e.clientY);
   });
 
   canvas.addEventListener('pointerup', (e) => {
@@ -800,9 +915,27 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
     const dist = Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y);
     downPos = null;
     if (dist > 6) return;
-    const key = pickAtClient(e.clientX, e.clientY);
+    const key = pointerLocked ? pickCenter() : pickAtClient(e.clientX, e.clientY);
     const action = resolveAction(key);
     if (action) dispatchWithEffects(action);
+  });
+
+  canvas.addEventListener('pointerleave', () => {
+    if (!pointerLocked && onHover) onHover(null);
+  });
+
+  document.addEventListener('pointerlockchange', () => {
+    pointerLocked = document.pointerLockElement === canvas;
+    canvas.style.cursor = pointerLocked ? 'none' : 'grab';
+    if (!pointerLocked && onHover) onHover(null);
+  });
+
+  window.addEventListener('keydown', (e) => {
+    if (e.target && ['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName)) return;
+    pressedKeys[e.code] = true;
+  });
+  window.addEventListener('keyup', (e) => {
+    pressedKeys[e.code] = false;
   });
 
   function updateViewportSize() {
@@ -836,15 +969,8 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
   function setCameraPreset(name) {
     const preset = CAMERA_PRESETS[name];
     if (!preset || renderer.xr.isPresenting) return;
-    controls.setLookAt(
-      preset.pos.x,
-      preset.pos.y,
-      preset.pos.z,
-      preset.target.x,
-      preset.target.y,
-      preset.target.z,
-      true
-    );
+    teleportToLook(locomotion, preset.pos, preset.target);
+    applyCamera(camera, locomotion, playerRig);
   }
 
   let prevView = null;
@@ -974,9 +1100,26 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
 
     physics.step(dt, currentView);
 
+    if (!renderer.xr.isPresenting) {
+      applyMove(locomotion, pressedKeys, dt);
+      applyCamera(camera, locomotion, playerRig);
+    } else {
+      const session = renderer.xr.getSession();
+      if (session) {
+        for (const source of session.inputSources) {
+          const axes = source.gamepad?.axes;
+          if (!axes || axes.length < 4) continue;
+          if (source.handedness === 'left') applyStickMove(locomotion, axes[2], axes[3], dt);
+          if (source.handedness === 'right') applyStickTurn(locomotion, axes[2], dt);
+        }
+      }
+      applyXrRig(playerRig, camera, locomotion);
+    }
+
     if (sparkLife > 0) {
       sparkLife = Math.max(0, sparkLife - dt);
       sparkLight.intensity = sparkLife * 12;
+      xrVignette.material.opacity = sparkLife * 0.45;
       for (let i = 0; i < sparkCount; i++) {
         const m = sparkMeshes[i];
         sparkVel[i].y -= 4.2 * dt;
@@ -988,6 +1131,7 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
       }
     } else {
       sparkLight.intensity = 0;
+      xrVignette.material.opacity = 0;
     }
 
     const hintKey = currentView && currentView.hintLevel >= 1 ? currentView.hintTarget : null;
@@ -1045,7 +1189,6 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
     }
 
     if (!renderer.xr.isPresenting) {
-      controls.update(dt);
       if (ppEnabled) {
         composer.render();
       } else {
@@ -1060,7 +1203,12 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
     const target = anchors[key];
     if (!target || renderer.xr.isPresenting) return;
     hoveredKey = key;
-    controls.setLookAt(target.x + 0.52, target.y + 0.44, target.z + 1.02, target.x, target.y, target.z, true);
+    teleportToLook(
+      locomotion,
+      { x: target.x + 0.52, y: 1.62, z: target.z + 1.02 },
+      target
+    );
+    applyCamera(camera, locomotion, playerRig);
   }
 
   return {
@@ -1077,7 +1225,6 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
       document.removeEventListener('visibilitychange', onVisibilityChange);
       dprMedia?.removeEventListener?.('change', onDprChange);
       renderer.setAnimationLoop(null);
-      controls.dispose();
       physics.dispose();
       composer.dispose();
       envTex.dispose();

@@ -40,6 +40,8 @@ export function createHud(
   root.innerHTML = `
     <div id="hazard-vignette" class="hazard-vignette"></div>
 
+    <div id="look-crosshair" class="look-crosshair" aria-hidden="true"></div>
+
     <header class="topbar">
       <div class="brand">
         <strong>SafeState</strong>
@@ -50,26 +52,30 @@ export function createHud(
           <button type="button" data-mode="practice" class="active">Practice</button>
           <button type="button" data-mode="test">Test</button>
         </div>
-        <select id="trap-select" aria-label="Scenario">
-          <option value="charger">Trap: Charger Connected</option>
-          <option value="none">No Trap (Happy Path)</option>
-        </select>
-        <div class="segmented pov-group" role="group" aria-label="Camera views">
-          <button type="button" data-pov="overview" class="active">Overview</button>
-          <button type="button" data-pov="isolation">Battery</button>
-          <button type="button" data-pov="meter">Meter</button>
-        </div>
-        <span id="support-pill" class="stat support-pill">Assists: 0/3</span>
-        <span class="stat" id="timer-stat">0s</span>
-        <span class="stat" id="wrong-stat">Mistakes: 0</span>
-        <button type="button" id="blueprint-btn" class="ghost">Blueprint</button>
-        <button type="button" id="drop-btn" class="ghost">Drop Tools</button>
-        <button type="button" id="specs-btn" class="ghost">Ola Models &amp; Faults</button>
         <button type="button" id="voice-btn" class="ghost">Voice: ON</button>
         <button type="button" id="reset-btn" class="ghost">Reset</button>
         <div id="xr-mount"></div>
+        <button type="button" id="menu-btn" class="ghost">Menu</button>
       </div>
     </header>
+
+    <aside id="compact-menu" class="compact-menu hidden" aria-label="Bay menu">
+      <select id="trap-select" aria-label="Scenario">
+        <option value="charger">Trap: Charger Connected</option>
+        <option value="none">No Trap (Happy Path)</option>
+      </select>
+      <div class="segmented pov-group" role="group" aria-label="Camera views">
+        <button type="button" data-pov="overview" class="active">Overview</button>
+        <button type="button" data-pov="isolation">Battery</button>
+        <button type="button" data-pov="meter">Meter</button>
+      </div>
+      <span id="support-pill" class="stat support-pill">Assists: 0/3</span>
+      <span class="stat" id="timer-stat">0s</span>
+      <span class="stat" id="wrong-stat">Mistakes: 0</span>
+      <button type="button" id="blueprint-btn" class="ghost">Blueprint</button>
+      <button type="button" id="drop-btn" class="ghost">Drop Tools</button>
+      <button type="button" id="specs-btn" class="ghost">Ola Models &amp; Faults</button>
+    </aside>
 
     <aside id="ola-drawer" class="ola-drawer hidden" aria-label="Ola EV Blueprint and Fault Bay">
       <div class="ola-head">
@@ -112,7 +118,7 @@ export function createHud(
       <div class="dock-right">
         <div id="actions-drawer" class="actions-drawer hidden"></div>
         <button type="button" id="hint-pull-btn" class="ghost">Need Hint</button>
-        <button type="button" id="drawer-toggle" class="ghost">Actions</button>
+        <button type="button" id="drawer-toggle" class="ghost practice-only">Actions</button>
         <button type="button" id="declare-btn" class="declare-btn">Safe to work</button>
       </div>
     </section>
@@ -153,6 +159,8 @@ export function createHud(
   const modeBtns = root.querySelectorAll('[data-mode]');
   const povBtns = root.querySelectorAll('[data-pov]');
   const trapSelect = root.querySelector('#trap-select');
+  const menuBtn = root.querySelector('#menu-btn');
+  const compactMenu = root.querySelector('#compact-menu');
   const supportPill = root.querySelector('#support-pill');
   const blueprintBtn = root.querySelector('#blueprint-btn');
   const specsBtn = root.querySelector('#specs-btn');
@@ -219,6 +227,10 @@ export function createHud(
   trapSelect.addEventListener('change', () => {
     activeTrap = trapSelect.value;
     onStartRound(activeMode, activeTrap);
+  });
+  menuBtn.addEventListener('click', () => compactMenu.classList.toggle('hidden'));
+  document.addEventListener('pointerdown', (e) => {
+    if (root.contains(e.target) && document.pointerLockElement) document.exitPointerLock();
   });
 
   tabBtns.forEach((btn) => {
@@ -397,6 +409,10 @@ export function createHud(
 
     modeBtns.forEach((btn) => btn.classList.toggle('active', btn.dataset.mode === view.mode));
     trapSelect.value = view.trap;
+    trapSelect.classList.toggle('hidden', view.mode === 'test');
+    drawerToggle.classList.toggle('hidden', view.mode === 'test');
+    if (view.mode === 'test') actionsDrawer.classList.add('hidden');
+    root.classList.toggle('test-mode', view.mode === 'test');
     timerStat.textContent = `${view.elapsedSeconds}s`;
     wrongStat.textContent = `Mistakes: ${view.wrongActions}`;
     meterValue.textContent = view.meterReading;
@@ -463,7 +479,8 @@ export function createHud(
         li.textContent = reason;
         reasonList.appendChild(li);
       }
-      resultMeta.textContent = `Mode: ${view.mode} | Trap: ${view.trap} | Time: ${view.elapsedSeconds}s | Mistakes: ${view.wrongActions}`;
+      const trapLabel = view.mode === 'test' ? 'Blind' : view.trap;
+      resultMeta.textContent = `Mode: ${view.mode} | Trap: ${trapLabel} | Time: ${view.elapsedSeconds}s | Mistakes: ${view.wrongActions}`;
       renderInstructorTab(view, lastScore, historyCache);
     } else {
       recordedRoundKey = null;
