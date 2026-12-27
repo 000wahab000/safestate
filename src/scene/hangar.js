@@ -133,7 +133,7 @@ export function buildHangarAndLift({
       map: makeDecalTexture('EV SERVICE HANGAR', '54V ISOLATION BAY', '#0f172a', '#eab308', anisotropy),
     })
   );
-  wallSign.position.set(2.2, 2.25, -2.91);
+  wallSign.position.set(2.15, 2.02, -2.91);
 
   // Side hangar walls
   for (const sx of [-5.8, 5.8]) {

@@ -480,7 +480,7 @@ select,
 
 .ola-drawer {
   position: fixed;
-  top: 64px;
+  top: 96px;
   right: 10px;
   bottom: 84px;
   width: min(410px, calc(100vw - 20px));
@@ -495,8 +495,10 @@ select,
   backdrop-filter: blur(10px);
 }
 
-.ola-drawer.hidden {
-  display: none;
+.ola-pane.hidden,
+.tab-pane.hidden,
+.hidden {
+  display: none !important;
 }
 
 .ola-head {

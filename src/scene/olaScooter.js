@@ -165,8 +165,13 @@ export function buildOlaScooter({ anisotropy, brushedRoughness }) {
   scooter.add(dualForkGroup, singleForkGroup);
 
   const frontFender = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.245, 0.245, 0.13, 20, 1, false, -0.4, 1.8),
-    accentPaintMat
+    new THREE.CylinderGeometry(0.245, 0.245, 0.13, 24, 1, true, Math.PI * 0.96, Math.PI * 0.56),
+    new THREE.MeshStandardMaterial({
+      color: accentPaintMat.color,
+      roughness: 0.26,
+      metalness: 0.2,
+      side: THREE.DoubleSide,
+    })
   );
   frontFender.rotation.x = Math.PI / 2;
   frontFender.position.set(frontAxleX, deckY + wheelR, baseZ);
@@ -318,20 +323,41 @@ export function buildOlaScooter({ anisotropy, brushedRoughness }) {
   scooter.add(midDriveGroup, hubMotorRing);
 
   // Sculpted Ola Rear Body Shell + 34L Under-Seat Service Bay + Hinged Seat (0.791m closed height)
-  const rearLowerBody = new THREE.Mesh(new RoundedBoxGeometry(0.76, 0.28, 0.42, 4, 0.045), bodyPaintMat);
-  rearLowerBody.position.set(0.38, deckY + 0.38, baseZ);
+  // Sculpted Ola Rear Body Fairing (ExtrudeGeometry side silhouette with curved tail & wheel arch)
+  const rearShape = new THREE.Shape();
+  rearShape.moveTo(0.02, deckY + 0.22);
+  rearShape.quadraticCurveTo(-0.02, deckY + 0.48, 0.08, deckY + 0.53);
+  rearShape.lineTo(0.68, deckY + 0.51);
+  rearShape.quadraticCurveTo(0.84, deckY + 0.49, 0.81, deckY + 0.34);
+  rearShape.quadraticCurveTo(0.75, deckY + 0.27, 0.69, deckY + 0.34);
+  rearShape.quadraticCurveTo(0.57, deckY + 0.47, 0.44, deckY + 0.31);
+  rearShape.quadraticCurveTo(0.32, deckY + 0.22, 0.02, deckY + 0.22);
+  rearShape.closePath();
+
+  const rearLowerBody = new THREE.Mesh(
+    new THREE.ExtrudeGeometry(rearShape, {
+      depth: 0.36,
+      bevelEnabled: true,
+      bevelThickness: 0.032,
+      bevelSize: 0.024,
+      bevelSegments: 3,
+    }),
+    bodyPaintMat
+  );
+  rearLowerBody.position.z = baseZ - 0.18;
   rearLowerBody.castShadow = true;
   addShellMesh(rearLowerBody);
 
-  const rearAccentStripe = new THREE.Mesh(new RoundedBoxGeometry(0.72, 0.06, 0.43, 2, 0.01), accentPaintMat);
-  rearAccentStripe.position.set(0.38, deckY + 0.3, baseZ);
+  const rearAccentStripe = new THREE.Mesh(new RoundedBoxGeometry(0.56, 0.038, 0.41, 2, 0.01), accentPaintMat);
+  rearAccentStripe.position.set(0.36, deckY + 0.46, baseZ);
+  rearAccentStripe.rotation.z = -0.04;
   addShellMesh(rearAccentStripe);
 
   const tailLight = new THREE.Mesh(
-    new RoundedBoxGeometry(0.03, 0.045, 0.22, 2, 0.01),
+    new RoundedBoxGeometry(0.03, 0.04, 0.2, 2, 0.01),
     new THREE.MeshBasicMaterial({ color: '#ef4444' })
   );
-  tailLight.position.set(0.765, deckY + 0.44, baseZ);
+  tailLight.position.set(0.815, deckY + 0.42, baseZ);
 
   const seatGroup = new THREE.Group();
   seatGroup.position.set(0.04, deckY + 0.56, baseZ);

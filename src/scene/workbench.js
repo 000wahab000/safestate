@@ -14,7 +14,7 @@ import { buildOlaScooter } from './olaScooter.js';
 
 // 3/4 eye-level mechanic camera looking into the EV Hangar & Ola scooter lift
 const CAMERA_PRESETS = {
-  overview: { pos: new THREE.Vector3(0.28, 1.72, 2.72), target: new THREE.Vector3(0.05, 0.92, 0.08) },
+  overview: { pos: new THREE.Vector3(0.32, 1.78, 2.95), target: new THREE.Vector3(0.04, 0.96, 0.06) },
   isolation: { pos: new THREE.Vector3(-0.35, 1.48, 1.42), target: new THREE.Vector3(-0.26, 0.92, -0.1) },
   meter: { pos: new THREE.Vector3(0.64, 1.48, 1.72), target: new THREE.Vector3(0.54, 0.92, 0.34) },
 };
@@ -340,7 +340,7 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
     'switch',
     switchGroup,
     'Key Switch',
-    new THREE.Vector3(-0.56, deckY + 0.9, baseZ + 0.28),
+    new THREE.Vector3(-0.62, deckY + 0.8, baseZ + 0.32),
     new THREE.Vector3(-0.54, deckY + 0.72, baseZ + 0.12),
     [switchBase, keyBlade, keyFob]
   );
@@ -426,7 +426,7 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
     'lock',
     lockGroup,
     'LOTO Lock',
-    new THREE.Vector3(0.1, 1.03, 0.68),
+    new THREE.Vector3(0.04, 0.96, 0.82),
     new THREE.Vector3(0.1, 0.84, 0.68),
     [lockBody, lockShackle]
   );
@@ -457,7 +457,7 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
     'meter',
     meterGroup,
     'Multimeter',
-    new THREE.Vector3(0.45, 1.06, 0.68),
+    new THREE.Vector3(0.45, 0.98, 0.84),
     new THREE.Vector3(0.45, 0.83, 0.68),
     [meterBody, meterDial]
   );
@@ -501,7 +501,7 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
     'known_source',
     knownGroup,
     'Known Source (54V)',
-    new THREE.Vector3(0.84, 1.06, 0.66),
+    new THREE.Vector3(0.86, 1.01, 0.8),
     new THREE.Vector3(0.84, 0.86, 0.66),
     [knownBox]
   );
@@ -526,7 +526,7 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
     'work_point',
     workGroup,
     'Work Point',
-    new THREE.Vector3(0.36, deckY + 0.82, baseZ + 0.06),
+    new THREE.Vector3(0.36, deckY + 0.72, baseZ + 0.24),
     new THREE.Vector3(0.36, deckY + 0.58, baseZ),
     [workBase, termPos, termNeg]
   );
@@ -906,7 +906,13 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
     const hintPos = hintKey ? anchors[hintKey] : null;
     if (hintPos) {
       hintRing.visible = true;
-      hintRing.position.set(hintPos.x, hintPos.y - 0.04, hintPos.z);
+      if (hintKey === 'switch') {
+        hintRing.rotation.set(0, Math.PI / 2, 0);
+        hintRing.position.set(hintPos.x + 0.03, hintPos.y, hintPos.z);
+      } else {
+        hintRing.rotation.set(Math.PI / 2, 0, 0);
+        hintRing.position.set(hintPos.x, hintPos.y - 0.04, hintPos.z);
+      }
       const pulse = 1 + 0.12 * Math.sin(t * 6);
       hintRing.scale.set(pulse, pulse, 1);
 
@@ -930,7 +936,13 @@ export function createWorkbench(canvas, xrMount, { onAction, onHover }) {
     const hoverPos = hoveredKey ? anchors[hoveredKey] : null;
     if (hoverPos && resolveAction(hoveredKey)) {
       hoverRing.visible = true;
-      hoverRing.position.set(hoverPos.x, hoverPos.y - 0.04, hoverPos.z);
+      if (hoveredKey === 'switch') {
+        hoverRing.rotation.set(0, Math.PI / 2, 0);
+        hoverRing.position.set(hoverPos.x + 0.03, hoverPos.y, hoverPos.z);
+      } else {
+        hoverRing.rotation.set(Math.PI / 2, 0, 0);
+        hoverRing.position.set(hoverPos.x, hoverPos.y - 0.04, hoverPos.z);
+      }
     } else {
       hoverRing.visible = false;
     }
