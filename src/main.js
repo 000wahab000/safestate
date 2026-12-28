@@ -47,6 +47,7 @@ async function boot() {
     onSelectVariant: (variant) => workbench.setScooterVariant(variant),
     onFocusPart: (key) => workbench.focusComponent(key),
     onDropTools: () => workbench.dropTools(),
+    onPickUp: () => workbench.pickUpOrDrop(),
   });
 
   workbench = await createWorkbench(canvas, hud.getXrMount(), {
@@ -54,6 +55,7 @@ async function boot() {
     onHover: (info) => hud.setHoverInfo(info),
     onRequestHint: handleRequestHint,
     onStartRound: handleStartRound,
+    onHeldChange: (label) => hud.setHeldTool(label),
   });
 
   handleStartRound('practice', 'charger');
