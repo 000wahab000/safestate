@@ -1,8 +1,32 @@
 const CLIP_INDEX_URL = `${import.meta.env.BASE_URL}voice/index.json`;
+const VOICE_LANGS = new Set(['en', 'hi', 'mr']);
 
 let clipIndex = null;
 let clipIndexPromise = null;
 let currentAudio = null;
+let clipLanguage = 'en';
+
+export function normalizeVoiceLanguage(lang) {
+  return VOICE_LANGS.has(lang) ? lang : 'en';
+}
+
+export function setClipLanguage(lang) {
+  clipLanguage = normalizeVoiceLanguage(lang);
+  return clipLanguage;
+}
+
+export function getClipLanguage() {
+  return clipLanguage;
+}
+
+export function clipForLine(index, lang, text) {
+  const language = normalizeVoiceLanguage(lang);
+  const pack = index?.clips?.[language];
+  if (pack && typeof pack === 'object' && pack[text]) return pack[text];
+  if (language !== 'en') return null;
+  if (index && !index.clips && index[text]) return index[text];
+  return clipFileName(text);
+}
 
 export function clipFileName(text) {
   const slug = String(text || '')
@@ -45,9 +69,10 @@ function playBlob(blob) {
   });
 }
 
-export async function playSarvamClip(text) {
+export async function playSarvamClip(text, lang = clipLanguage) {
   const index = await loadClipIndex();
-  const file = index[text] || clipFileName(text);
+  const file = clipForLine(index, lang, text);
+  if (!file) return false;
   const res = await fetch(`${import.meta.env.BASE_URL}voice/${file}`);
   if (!res.ok) return false;
   const blob = await res.blob();
