@@ -2,6 +2,7 @@ import { ACTIONS, getExpectedSequence } from '../scene/actions.js';
 
 const MASTERY_KEY = 'safestate_mastery_v1';
 const HISTORY_KEY = 'safestate_history_v1';
+export const TRAINEE_NAME_KEY = 'safestate_trainee_v1';
 
 function defaultStorage() {
   return typeof localStorage !== 'undefined' ? localStorage : null;
@@ -128,18 +129,49 @@ export function loadHistory(store = defaultStorage()) {
   }
 }
 
-export function saveAttempt(report, score, store = defaultStorage()) {
+export function loadTraineeName(store = defaultStorage()) {
+  if (!store) return '';
+  try {
+    return String(store.getItem(TRAINEE_NAME_KEY) || '');
+  } catch {
+    return '';
+  }
+}
+
+export function saveTraineeName(name, store = defaultStorage()) {
+  if (!store) return '';
+  const clean = typeof name === 'string' ? name.trim().slice(0, 80) : '';
+  try {
+    store.setItem(TRAINEE_NAME_KEY, clean);
+  } catch {
+    // Ignore storage quota errors
+  }
+  return clean;
+}
+
+export function saveAttempt(report, score, store = defaultStorage(), meta = {}) {
   if (!store || !report) return [];
   const history = loadHistory(store);
+  const traineeName =
+    typeof meta?.traineeName === 'string' ? meta.traineeName.trim().slice(0, 80) : loadTraineeName(store);
+  const selectedTrap = meta?.selectedTrap || report.selectedTrap || report.trap;
   history.push({
-    at: new Date().toISOString(),
+    at: meta?.at || new Date().toISOString(),
+    traineeName,
     mode: report.mode,
     trap: report.trap,
+    selectedTrap,
     verdict: report.verdict,
-    vrtss: Math.round(score.vrtss * 100),
+    grade: report.grade || null,
+    reasons: Array.isArray(report.reasons) ? [...report.reasons] : [],
+    vrtss: Math.round((score?.vrtss || 0) * 100),
+    orderAccuracy: typeof score?.orderAccuracy === 'number' ? score.orderAccuracy : 0,
+    actionAccuracy: typeof score?.actionAccuracy === 'number' ? score.actionAccuracy : 0,
+    skills: score?.skills ? { ...score.skills } : null,
     elapsedSeconds: report.elapsedSeconds,
     wrongActions: report.wrongActions,
     usedHints: Boolean(report.usedHints),
+    log: Array.isArray(report.log) ? report.log.map((e) => ({ ...e })) : [],
   });
   const trimmed = history.slice(-12);
   try {

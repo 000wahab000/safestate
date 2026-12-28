@@ -1,7 +1,8 @@
 import { ACTIONS } from '../scene/actions.js';
 import { OLA_MODELS, OLA_S1_BLUEPRINT, OLA_SERVICE_FAULTS } from '../scene/olaModels.js';
 import { classifyFailure, computeVRTSS, getMasteredSteps, saveAttempt, updateMastery } from './assessment.js';
-import { FAMILIAR_KEY, hazardReminder, pullGuidance, roundCheckLabel, subtaskFor } from './guidance.js';
+import { FAMILIAR_KEY, hazardReminder, pullGuidance, subtaskFor } from './guidance.js';
+import { createReportModal } from './reportModal.js';
 
 const ACTION_BUTTONS = [
   { action: ACTIONS.SWITCH_OFF, label: '1. Switch Off', key: 'switch' },
@@ -82,6 +83,7 @@ export function createHud(
         </select>
         <button type="button" id="reset-btn" class="ghost">Reset</button>
         <div id="xr-mount"></div>
+        <button type="button" id="reports-btn" class="ghost">Reports</button>
         <button type="button" id="menu-btn" class="ghost">Menu</button>
       </div>
     </header>
@@ -111,6 +113,7 @@ export function createHud(
       <button type="button" id="blueprint-btn" class="ghost">Blueprint</button>
       <button type="button" id="drop-btn" class="ghost">Drop Tools</button>
       <button type="button" id="specs-btn" class="ghost">Ola Models &amp; Faults</button>
+      <button type="button" id="history-btn" class="ghost">Report History</button>
       <button type="button" id="familiar-btn" class="ghost">How to use</button>
     </aside>
 
@@ -225,37 +228,6 @@ export function createHud(
         </div>
       </div>
     </div>
-
-    <div id="result-modal" class="modal hidden" role="dialog" aria-modal="true">
-      <div class="modal-card">
-        <div class="modal-tabs">
-          <button type="button" data-tab="verdict" class="active">Trainee Verdict</button>
-          <button type="button" data-tab="instructor">Instructor Competency Report</button>
-        </div>
-
-        <div id="tab-verdict" class="tab-pane">
-          <div class="verdict-row">
-            <div id="verdict-badge" class="verdict"></div>
-            <div id="vrtss-pill" class="vrtss-pill"></div>
-          </div>
-          <h2 id="grade-title"></h2>
-          <ul id="reason-list" class="reasons"></ul>
-          <div id="result-meta" class="result-meta"></div>
-        </div>
-
-        <div id="tab-instructor" class="tab-pane hidden">
-          <div id="instructor-summary" class="instructor-summary"></div>
-          <div id="skill-bars" class="skill-bars"></div>
-          <div id="progress-delta" class="progress-delta"></div>
-          <div id="timeline-box" class="timeline-box"></div>
-        </div>
-
-        <div class="modal-actions">
-          <button type="button" id="download-json" class="ghost">Download JSON</button>
-          <button type="button" id="retry-btn" class="primary">Retry</button>
-        </div>
-      </div>
-    </div>
   `;
 
   const hazardVignette = root.querySelector('#hazard-vignette');
@@ -291,19 +263,12 @@ export function createHud(
   const hintPullBtn = root.querySelector('#hint-pull-btn');
   const drawerToggle = root.querySelector('#drawer-toggle');
   const declareBtn = root.querySelector('#declare-btn');
-  const resultModal = root.querySelector('#result-modal');
-  const tabBtns = root.querySelectorAll('[data-tab]');
-  const tabVerdict = root.querySelector('#tab-verdict');
-  const tabInstructor = root.querySelector('#tab-instructor');
-  const verdictBadge = root.querySelector('#verdict-badge');
-  const vrtssPill = root.querySelector('#vrtss-pill');
-  const gradeTitle = root.querySelector('#grade-title');
-  const reasonList = root.querySelector('#reason-list');
-  const resultMeta = root.querySelector('#result-meta');
-  const instructorSummary = root.querySelector('#instructor-summary');
-  const skillBars = root.querySelector('#skill-bars');
-  const progressDelta = root.querySelector('#progress-delta');
-  const timelineBox = root.querySelector('#timeline-box');
+  const reportsBtn = root.querySelector('#reports-btn');
+  const historyBtn = root.querySelector('#history-btn');
+
+  const reportModal = createReportModal(root, {
+    onRetry: () => onStartRound(activeMode, activeTrap),
+  });
 
   for (const item of ACTION_BUTTONS) {
     const btn = document.createElement('button');
@@ -378,13 +343,16 @@ export function createHud(
     if (root.contains(e.target) && document.pointerLockElement) document.exitPointerLock();
   });
 
-  tabBtns.forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const target = btn.dataset.tab;
-      tabBtns.forEach((b) => b.classList.toggle('active', b === btn));
-      tabVerdict.classList.toggle('hidden', target !== 'verdict');
-      tabInstructor.classList.toggle('hidden', target !== 'instructor');
-    });
+  reportsBtn.addEventListener('click', () => {
+    compactMenu.classList.add('hidden');
+    olaDrawer.classList.add('hidden');
+    reportModal.openHistory();
+  });
+
+  historyBtn.addEventListener('click', () => {
+    compactMenu.classList.add('hidden');
+    olaDrawer.classList.add('hidden');
+    reportModal.openHistory();
   });
 
   function renderOlaCatalog() {
@@ -490,25 +458,9 @@ export function createHud(
     });
   }
   root.querySelector('#reset-btn').addEventListener('click', () => onStartRound(activeMode, activeTrap));
-  root.querySelector('#retry-btn').addEventListener('click', () => onStartRound(activeMode, activeTrap));
   declareBtn.addEventListener('click', () => {
     lastClickedKey = 'DECLARE_SAFE';
     onAction(ACTIONS.DECLARE_SAFE);
-  });
-
-  root.querySelector('#download-json').addEventListener('click', () => {
-    if (!lastView?.report) return;
-    const payload = {
-      ...lastView.report,
-      competency: lastScore,
-    };
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `safestate-competency-${lastView.mode}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
   });
 
   function flashHazard() {
@@ -535,49 +487,6 @@ export function createHud(
 
   function noteClickedObject(key) {
     lastClickedKey = key;
-  }
-
-  function renderInstructorTab(view, score, history) {
-    const pct = (v) => `${Math.round(v * 100)}%`;
-    instructorSummary.innerHTML = `
-      <div><span>VRTSS Score</span><strong>${pct(score.vrtss)}</strong></div>
-      <div><span>Order (X)</span><strong>${pct(score.orderAccuracy)}</strong></div>
-      <div><span>Precision (Y)</span><strong>${pct(score.actionAccuracy)}</strong></div>
-      <div><span>Duration</span><strong>${view.elapsedSeconds}s</strong></div>
-    `;
-
-    const entries = [
-      ['Power Isolation', score.skills.isolation],
-      ['LOTO Lockout', score.skills.loto],
-      ['Live-Dead-Live Proof', score.skills.verification],
-      ['Hazard & Trap Catch', score.skills.hazardCatch],
-    ];
-    skillBars.innerHTML = entries
-      .map(
-        ([name, val]) => `
-        <div class="skill-row">
-          <div class="skill-head"><span>${name}</span><span>${val}%</span></div>
-          <div class="bar-track"><div class="bar-fill" style="width:${val}%"></div></div>
-        </div>`
-      )
-      .join('');
-
-    if (history.length >= 2) {
-      const first = history[0];
-      const latest = history[history.length - 1];
-      const delta = latest.vrtss - first.vrtss;
-      progressDelta.textContent = `Session progression (${history.length} runs): First VRTSS ${first.vrtss}% -> Latest ${latest.vrtss}% (${delta >= 0 ? '+' : ''}${delta}%).`;
-    } else {
-      progressDelta.textContent = 'Run another round to compare pre/post competency progression.';
-    }
-
-    const rows = (view.report?.log || [])
-      .map(
-        (e) =>
-          `<div class="log-row ${e.ok ? 'ok' : 'err'}"><span>${e.time}s</span><span>${e.action}</span><span>${e.ok ? 'OK' : 'ERR'}</span></div>`
-      )
-      .join('');
-    timelineBox.innerHTML = rows || '<div class="log-row">No actions recorded.</div>';
   }
 
   function render(view) {
@@ -670,29 +579,21 @@ export function createHud(
         recordedRoundKey = roundKey;
         lastScore = computeVRTSS(view.report);
         updateMastery(view.report);
-        historyCache = saveAttempt(view.report, lastScore);
-        tabBtns[0].click();
+        historyCache = saveAttempt(view.report, lastScore, undefined, {
+          selectedTrap: view.selectedTrap || view.trap,
+        });
+        reportModal.showRoundReport({
+          report: view.report,
+          score: lastScore,
+          mode: view.mode,
+          trap: view.trap,
+          selectedTrap: view.selectedTrap || view.trap,
+          history: historyCache,
+        });
       }
-
-      resultModal.classList.remove('hidden');
-      const isSafe = view.verdict === 'SAFE';
-      verdictBadge.textContent = isSafe ? 'SAFE TO WORK' : 'NOT SAFE';
-      verdictBadge.className = `verdict ${isSafe ? 'safe' : 'unsafe'}`;
-      vrtssPill.textContent = `VRTSS ${Math.round(lastScore.vrtss * 100)}%`;
-      gradeTitle.textContent = view.grade || '';
-      reasonList.innerHTML = '';
-      const items = view.reasons.length ? view.reasons : ['Zero energy verified with Live-Dead-Live check and lockout closed.'];
-      for (const reason of items) {
-        const li = document.createElement('li');
-        li.textContent = reason;
-        reasonList.appendChild(li);
-      }
-      const trapLabel = view.mode === 'test' ? 'Blind' : view.trap;
-      resultMeta.textContent = `${roundCheckLabel(view.mode)} | Trap: ${trapLabel} | Time: ${view.elapsedSeconds}s | Mistakes: ${view.wrongActions} | Order ${Math.round(lastScore.orderAccuracy * 100)}% | Actions ${Math.round(lastScore.actionAccuracy * 100)}%`;
-      renderInstructorTab(view, lastScore, historyCache);
     } else {
+      if (prev?.done) reportModal.clearLatestRound();
       recordedRoundKey = null;
-      resultModal.classList.add('hidden');
     }
   }
 
