@@ -75,13 +75,13 @@ export function createPhysicsWorld({
       addDynamicBox('blackProbe', blackProbe, [0.018, 0.018, 0.085], new THREE.Vector3(0.66, 0.9, 0.68), {
         restitution: 0.35,
       });
-      addDynamicBox('wrench', wrenchMesh, [0.11, 0.012, 0.024], new THREE.Vector3(0.26, 0.95, 0.56), {
+      addDynamicBox('wrench', wrenchMesh, [0.11, 0.012, 0.024], new THREE.Vector3(0.02, 0.92, 0.54), {
         restitution: 0.42,
         rot: new THREE.Euler(0, 0.3, 0.08),
       });
-      addDynamicBox('driver', driverMesh, [0.12, 0.016, 0.018], new THREE.Vector3(0.28, 0.98, 0.78), {
+      addDynamicBox('driver', driverMesh, [0.12, 0.016, 0.018], new THREE.Vector3(0.28, 0.92, 0.84), {
         restitution: 0.38,
-        rot: new THREE.Euler(0, -0.25, -0.05),
+        rot: new THREE.Euler(0, -0.15, -0.05),
       });
 
       ready = true;
@@ -136,10 +136,50 @@ export function createPhysicsWorld({
     }
   }
 
+  let heldKey = null;
+
+  function setHeldPose(key, worldPos, worldQuat = null) {
+    heldKey = key;
+    if (!ready) return;
+    const keys = key === 'meter' ? ['redProbe', 'blackProbe'] : [key];
+    for (let i = 0; i < keys.length; i++) {
+      const entry = bodies[keys[i]];
+      if (!entry) continue;
+      const offsetPos = key === 'meter' ? new THREE.Vector3(worldPos.x + (i === 0 ? -0.02 : 0.02), worldPos.y, worldPos.z) : worldPos;
+      if (entry.body.bodyType() !== RAPIER.RigidBodyType.KinematicPositionBased) {
+        entry.body.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, true);
+      }
+      entry.body.setNextKinematicTranslation({ x: offsetPos.x, y: offsetPos.y, z: offsetPos.z });
+      if (worldQuat) {
+        entry.body.setNextKinematicRotation({ x: worldQuat.x, y: worldQuat.y, z: worldQuat.z, w: worldQuat.w });
+      }
+    }
+  }
+
+  function releaseHeldBody(key, dropPos = null) {
+    if (heldKey === key) heldKey = null;
+    if (!ready) return;
+    const keys = key === 'meter' ? ['redProbe', 'blackProbe'] : [key];
+    for (let i = 0; i < keys.length; i++) {
+      const entry = bodies[keys[i]];
+      if (!entry) continue;
+      ensureDynamic(entry);
+      if (dropPos && key !== 'meter' && key !== 'lock') {
+        entry.body.setTranslation({ x: dropPos.x, y: dropPos.y, z: dropPos.z }, true);
+        entry.body.setLinvel({ x: 0, y: -0.25, z: 0 }, true);
+      } else {
+        entry.body.setTranslation({ x: entry.homePos.x, y: entry.homePos.y + 0.12, z: entry.homePos.z }, true);
+        entry.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+      }
+      entry.body.wakeUp();
+    }
+  }
+
   function triggerGravityDrop({ dropWrenchNearWorkPoint = false } = {}) {
     if (!ready) return;
     for (const entry of dynamicList) {
       if (entry.key === 'lock' && lockFitted) continue;
+      if (heldKey && (entry.key === heldKey || (heldKey === 'meter' && (entry.key === 'redProbe' || entry.key === 'blackProbe')))) continue;
       if ((entry.key === 'redProbe' || entry.key === 'blackProbe') && probeActive) continue;
       ensureDynamic(entry);
       if (entry.key === 'wrench' && dropWrenchNearWorkPoint) {
@@ -194,6 +234,8 @@ export function createPhysicsWorld({
     step,
     syncLockFitted,
     syncProbes,
+    setHeldPose,
+    releaseHeldBody,
     triggerGravityDrop,
     dispose() {
       disposed = true;
