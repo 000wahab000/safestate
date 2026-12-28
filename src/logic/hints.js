@@ -25,19 +25,18 @@ export function nextHintSpec(s) {
     return { target: 'lock', expectedAction: ACTIONS.FIT_LOCK, text: 'Fit the lockout cover over the battery connector.' };
   }
   if (!s.lockClosed) {
-    if (s.trap === 'open_lock' && s.lockOpenDetected && !s.lockRepaired) {
-      return { target: 'lock', expectedAction: ACTIONS.CLOSE_LOCK, text: 'Close the open lockout latch, then check the lock again.' };
+    if (s.trap === 'open_lock' && s.latchFound) {
+      return { target: 'lock', expectedAction: ACTIONS.CHECK_LOCK, text: 'Push the open latch shut, then check the lock again.' };
     }
     return { target: 'lock', expectedAction: ACTIONS.CHECK_LOCK, text: 'Check the lock to verify it is closed.' };
-  }
-  if (s.trap === 'faulty_meter' && s.meterFaultDetected && !s.meterReplaced) {
-    return { target: 'meter', expectedAction: ACTIONS.REPLACE_METER, text: 'Select the multimeter to replace it with a working meter.' };
   }
   if (!s.provenBefore) {
     return {
       target: 'known_source',
       expectedAction: ACTIONS.CHECK_KNOWN_SOURCE,
-      text: 'Test the meter on the Known Source first (Live).',
+      text: s.trap === 'faulty_meter' && s.meterFaultSeen
+        ? 'Known source read 0.0 V — test the Known Source again to prove the meter.'
+        : 'Test the meter on the Known Source first (Live).',
     };
   }
   if (!s.testedWork) {

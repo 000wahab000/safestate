@@ -17,34 +17,6 @@ test('the correct order is SAFE', () => {
   expect(doAction(A.DECLARE_SAFE).verdict).toBe('SAFE');
 });
 
-test('faulty_meter fails Known Source check and yields NOT_SAFE', () => {
-  startRound('test', 'faulty_meter');
-  [A.SWITCH_OFF, A.UNPLUG_BATTERY, A.FIT_LOCK, A.CHECK_LOCK].forEach(doAction);
-  const meterView = doAction(A.CHECK_KNOWN_SOURCE);
-  expect(meterView.provenBefore).toBe(false);
-  expect(meterView.voltage).toBe(0);
-  expect(meterView.wrongActions).toBe(0);
-  expect(meterView.needsMeterReplacement).toBe(true);
-
-  const finalView = doAction(A.DECLARE_SAFE);
-  expect(finalView.verdict).toBe('NOT_SAFE');
-  expect(finalView.reasons.some((r) => r.toLowerCase().includes('faulty'))).toBe(true);
-});
-
-test('open_lock fails CHECK_LOCK and yields NOT_SAFE', () => {
-  startRound('test', 'open_lock');
-  [A.SWITCH_OFF, A.UNPLUG_BATTERY, A.FIT_LOCK].forEach(doAction);
-  const lockView = doAction(A.CHECK_LOCK);
-  expect(lockView.lockFitted).toBe(true);
-  expect(lockView.lockClosed).toBe(false);
-  expect(lockView.wrongActions).toBe(0);
-  expect(lockView.needsLockClose).toBe(true);
-
-  const finalView = doAction(A.DECLARE_SAFE);
-  expect(finalView.verdict).toBe('NOT_SAFE');
-  expect(finalView.reasons.some((r) => r.toLowerCase().includes('lockout'))).toBe(true);
-});
-
 test('random trap selects one of the three traps and keeps it unchanged', () => {
   const validTraps = new Set(['charger', 'faulty_meter', 'open_lock']);
   const first = startRound('practice', 'random');
@@ -138,52 +110,34 @@ for (const mode of ['practice', 'test']) {
   }
 }
 
-test('open lock recovery requires detection and a new verification', () => {
-  startRound('practice', 'open_lock');
-  [A.SWITCH_OFF, A.UNPLUG_BATTERY, A.FIT_LOCK].forEach(doAction);
-  expect(doAction(A.CLOSE_LOCK).wrongActions).toBe(1);
-  doAction(A.CHECK_LOCK);
-  requestHint();
-  requestHint();
-  const hint = requestHint();
-  expect(hint.hintTarget).toBe('lock');
-  expect(hint.expectedAction).toBe(A.CLOSE_LOCK);
-  const closed = doAction(A.CLOSE_LOCK);
-  expect(closed.needsLockClose).toBe(false);
-  expect(closed.lockClosed).toBe(false);
-  expect(closed.expectedAction).toBe(A.CHECK_LOCK);
-  [A.CHECK_KNOWN_SOURCE, A.TEST_WORK_POINT, A.CHECK_KNOWN_SOURCE].forEach(doAction);
+test('open lock: one check is not enough', () => {
+  startRound('test', 'open_lock');
+  [A.SWITCH_OFF, A.UNPLUG_BATTERY, A.FIT_LOCK, A.CHECK_LOCK,
+   A.CHECK_KNOWN_SOURCE, A.TEST_WORK_POINT, A.CHECK_KNOWN_SOURCE].forEach(doAction);
   expect(doAction(A.DECLARE_SAFE).verdict).toBe('NOT_SAFE');
 });
 
-test('faulty meter recovery requires proving the replacement meter', () => {
-  startRound('practice', 'faulty_meter');
-  [A.SWITCH_OFF, A.UNPLUG_BATTERY, A.FIT_LOCK, A.CHECK_LOCK, A.CHECK_KNOWN_SOURCE].forEach(doAction);
-  const hint = requestHint();
-  expect(hint.hintTarget).toBe('meter');
-  expect(hint.expectedAction).toBe(A.REPLACE_METER);
-  const replaced = doAction(A.REPLACE_METER);
-  expect(replaced.needsMeterReplacement).toBe(false);
-  expect(replaced.voltage).toBeNull();
-  expect(replaced.provenBefore).toBe(false);
-  expect(replaced.expectedAction).toBe(A.CHECK_KNOWN_SOURCE);
-  expect(doAction(A.TEST_WORK_POINT).wrongActions).toBe(1);
-  expect(doAction(A.DECLARE_SAFE).verdict).toBe('NOT_SAFE');
-
-  const reset = startRound('test', 'random');
-  expect(reset.selectedTrap).toBe('random');
-  expect(reset.needsLockClose).toBe(false);
-  expect(reset.needsMeterReplacement).toBe(false);
-  const faulty = startRound('test', 'faulty_meter');
-  expect(faulty.needsMeterReplacement).toBe(false);
-  const detected = doAction(A.CHECK_KNOWN_SOURCE);
-  expect(detected.needsMeterReplacement).toBe(true);
-  expect(detected.hintLevel).toBe(0);
-  expect(detected.hintTarget).toBeNull();
+test('open lock: checking again makes it safe', () => {
+  startRound('test', 'open_lock');
+  [A.SWITCH_OFF, A.UNPLUG_BATTERY, A.FIT_LOCK, A.CHECK_LOCK, A.CHECK_LOCK,
+   A.CHECK_KNOWN_SOURCE, A.TEST_WORK_POINT, A.CHECK_KNOWN_SOURCE].forEach(doAction);
+  expect(doAction(A.DECLARE_SAFE).verdict).toBe('SAFE');
 });
 
-test('recovery actions are rejected when no fault was detected', () => {
-  startRound('practice', 'none');
-  expect(doAction(A.CLOSE_LOCK).wrongActions).toBe(1);
-  expect(doAction(A.REPLACE_METER).wrongActions).toBe(2);
+test('faulty meter: a 0 V reading on a live source proves nothing', () => {
+  startRound('test', 'faulty_meter');
+  [A.SWITCH_OFF, A.UNPLUG_BATTERY, A.FIT_LOCK, A.CHECK_LOCK,
+   A.CHECK_KNOWN_SOURCE, A.TEST_WORK_POINT].forEach(doAction);
+  expect(doAction(A.DECLARE_SAFE).verdict).toBe('NOT_SAFE');
+});
+
+test('faulty meter: proving again makes it safe', () => {
+  startRound('test', 'faulty_meter');
+  [A.SWITCH_OFF, A.UNPLUG_BATTERY, A.FIT_LOCK, A.CHECK_LOCK, A.CHECK_KNOWN_SOURCE,
+   A.CHECK_KNOWN_SOURCE, A.TEST_WORK_POINT, A.CHECK_KNOWN_SOURCE].forEach(doAction);
+  expect(doAction(A.DECLARE_SAFE).verdict).toBe('SAFE');
+});
+
+test('random picks a real trap', () => {
+  expect(['charger', 'faulty_meter', 'open_lock']).toContain(startRound('test', 'random').trap);
 });
