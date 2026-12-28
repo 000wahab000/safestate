@@ -8,7 +8,9 @@ const ACTION_BUTTONS = [
   { action: ACTIONS.UNPLUG_BATTERY, label: '2. Unplug Battery', key: 'battery_connector' },
   { action: ACTIONS.FIT_LOCK, label: '3a. Fit Lock', key: 'lock' },
   { action: ACTIONS.CHECK_LOCK, label: '3b. Check Lock', key: 'lock' },
+  { action: ACTIONS.CLOSE_LOCK, label: 'Close Lock', key: 'lock', visibleWhen: 'needsLockClose' },
   { action: ACTIONS.CHECK_KNOWN_SOURCE, label: '4. Test Known Source', key: 'known_source' },
+  { action: ACTIONS.REPLACE_METER, label: 'Replace Meter', key: 'meter', visibleWhen: 'needsMeterReplacement' },
   { action: ACTIONS.TEST_WORK_POINT, label: '5. Test Work Point', key: 'work_point' },
 ];
 
@@ -63,6 +65,9 @@ export function createHud(
     <aside id="compact-menu" class="compact-menu hidden" aria-label="Bay menu">
       <select id="trap-select" aria-label="Scenario">
         <option value="charger">Trap: Charger Connected</option>
+        <option value="faulty_meter">Trap: Faulty Meter</option>
+        <option value="open_lock">Trap: Open Lock</option>
+        <option value="random">Trap: Random</option>
         <option value="none">No Trap (Happy Path)</option>
       </select>
       <div class="segmented pov-group" role="group" aria-label="Camera views">
@@ -206,6 +211,10 @@ export function createHud(
     btn.dataset.action = item.action;
     btn.dataset.key = item.key;
     if (item.chargerOnly) btn.dataset.chargerOnly = '1';
+    if (item.visibleWhen) {
+      btn.dataset.visibleWhen = item.visibleWhen;
+      btn.classList.add('hidden');
+    }
     btn.addEventListener('click', () => {
       lastClickedKey = item.key;
       onAction(item.action);
@@ -411,14 +420,14 @@ export function createHud(
     const prev = lastView;
     lastView = view;
     activeMode = view.mode;
-    activeTrap = view.trap;
+    activeTrap = view.selectedTrap || view.trap;
 
     if (prev && ((view.done && view.verdict === 'NOT_SAFE') || (view.testedWork && !prev.testedWork && view.voltage > 0))) {
       flashHazard();
     }
 
     modeBtns.forEach((btn) => btn.classList.toggle('active', btn.dataset.mode === view.mode));
-    trapSelect.value = view.trap;
+    trapSelect.value = activeTrap;
     trapSelect.classList.toggle('hidden', view.mode === 'test');
     drawerToggle.classList.toggle('hidden', view.mode === 'test');
     if (view.mode === 'test') actionsDrawer.classList.add('hidden');
@@ -461,6 +470,9 @@ export function createHud(
     actionsDrawer.querySelectorAll('.action-btn').forEach((btn) => {
       if (btn.dataset.chargerOnly) {
         btn.classList.toggle('hidden', view.trap !== 'charger');
+      }
+      if (btn.dataset.visibleWhen) {
+        btn.classList.toggle('hidden', !view[btn.dataset.visibleWhen] || view.done);
       }
       btn.classList.toggle('hinted', view.hintLevel >= 1 && view.hintTarget === btn.dataset.key);
     });
