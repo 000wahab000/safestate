@@ -12,6 +12,17 @@ const ACTION_BUTTONS = [
   { action: ACTIONS.TEST_WORK_POINT, label: '5. Test Work Point', key: 'work_point' },
 ];
 
+const STEP_TEXT = {
+  [ACTIONS.SWITCH_OFF]: 'Step 1/7: Key Switch OFF',
+  [ACTIONS.UNPLUG_CHARGER]: 'Trap: Unplug Tail Charger',
+  [ACTIONS.UNPLUG_BATTERY]: 'Step 2/7: Unplug 54V Pack',
+  [ACTIONS.FIT_LOCK]: 'Step 3/7: Fit LOTO Lock',
+  [ACTIONS.CHECK_LOCK]: 'Step 4/7: Verify Lock Closed',
+  [ACTIONS.CHECK_KNOWN_SOURCE]: 'Step 5/7: Prove 54V Source',
+  [ACTIONS.TEST_WORK_POINT]: 'Step 6/7: Probe MCU 0V',
+  [ACTIONS.DECLARE_SAFE]: 'Step 7/7: Declare Safe',
+};
+
 export function createHud(
   root,
   {
@@ -25,6 +36,8 @@ export function createHud(
     onFocusPart,
     onDropTools,
     onPickUp,
+    onMoveKey,
+    onInspection,
   }
 ) {
   let activeMode = 'practice';
@@ -37,6 +50,8 @@ export function createHud(
   let recordedRoundKey = null;
   let historyCache = [];
   let lastScore = null;
+  let currentAimLabel = 'Free Look';
+  let currentHandLabel = 'Empty';
 
   root.innerHTML = `
     <div id="hazard-vignette" class="hazard-vignette"></div>
@@ -60,19 +75,25 @@ export function createHud(
       </div>
     </header>
 
-    <aside id="compact-menu" class="compact-menu hidden" aria-label="Bay menu">
-      <select id="trap-select" aria-label="Scenario">
-        <option value="charger">Trap: Charger Connected</option>
-        <option value="none">No Trap (Happy Path)</option>
-      </select>
+    <div class="status-ribbon" aria-label="Activity and camera view">
       <div class="segmented pov-group" role="group" aria-label="Camera views">
         <button type="button" data-pov="overview" class="active">Overview</button>
         <button type="button" data-pov="isolation">Battery</button>
         <button type="button" data-pov="meter">Meter</button>
       </div>
+      <button type="button" id="inspect-btn" class="ghost" aria-controls="inspection-panel" aria-expanded="false">Inspect scooter</button>
+      <span id="doing-pill" class="stat doing-pill">Step 1/7: Key Switch OFF</span>
+      <span id="aim-pill" class="stat aim-pill">Aim: Free Look | Hand: Empty</span>
       <span id="support-pill" class="stat support-pill">Assists: 0/3</span>
       <span class="stat" id="timer-stat">0s</span>
       <span class="stat" id="wrong-stat">Mistakes: 0</span>
+    </div>
+
+    <aside id="compact-menu" class="compact-menu hidden" aria-label="Bay menu">
+      <select id="trap-select" aria-label="Scenario">
+        <option value="charger">Trap: Charger Connected</option>
+        <option value="none">No Trap (Happy Path)</option>
+      </select>
       <button type="button" id="blueprint-btn" class="ghost">Blueprint</button>
       <button type="button" id="drop-btn" class="ghost">Drop Tools</button>
       <button type="button" id="specs-btn" class="ghost">Ola Models &amp; Faults</button>
@@ -102,7 +123,56 @@ export function createHud(
       </div>
     </aside>
 
+    <aside id="inspection-panel" class="inspection-panel hidden" aria-label="Scooter inspection">
+      <div class="inspection-head">
+        <div class="segmented" role="group" aria-label="Inspection view">
+          <button type="button" data-inspection-view="teardown">Teardown</button>
+          <button type="button" data-inspection-view="gen3">Gen 3 exploded</button>
+        </div>
+        <button type="button" id="inspection-exit" class="ghost">Exit inspection</button>
+      </div>
+      <div class="inspection-meta">
+        <span id="inspection-generation"></span>
+        <span id="inspection-count"></span>
+      </div>
+      <div aria-live="polite">
+        <h2 id="inspection-title"></h2>
+        <p id="inspection-description"></p>
+        <div id="inspection-selected" class="inspection-selected hidden">
+          <strong id="inspection-selected-name"></strong>
+          <p id="inspection-selected-description"></p>
+        </div>
+      </div>
+      <label id="inspection-slider-row" class="inspection-slider hidden">
+        <span>Assembled</span>
+        <input id="inspection-slider" type="range" min="0" max="100" value="100" aria-label="Exploded view separation">
+        <span>Exploded</span>
+      </label>
+      <div class="inspection-actions">
+        <button type="button" id="inspection-prev" class="ghost">Previous</button>
+        <button type="button" id="inspection-next" class="primary">Next</button>
+        <button type="button" id="inspection-reassemble" class="ghost">Reassemble</button>
+      </div>
+      <p id="inspection-notice" class="inspection-notice"></p>
+    </aside>
+
     <div id="hover-tooltip" class="tooltip hidden"></div>
+
+    <div class="controls-pad" aria-label="Movement and interaction controls">
+      <div class="wasd-grid">
+        <span class="wasd-spacer"></span>
+        <button type="button" class="ctrl-key" data-move-key="KeyW" title="Move Forward (W)">W</button>
+        <span class="wasd-spacer"></span>
+        <button type="button" class="ctrl-key" data-move-key="KeyA" title="Strafe Left (A)">A</button>
+        <button type="button" class="ctrl-key" data-move-key="KeyS" title="Move Back (S)">S</button>
+        <button type="button" class="ctrl-key" data-move-key="KeyD" title="Strafe Right (D)">D</button>
+      </div>
+      <div class="ctrl-hint-col">
+        <span><b>Click</b> Look / Act</span>
+        <span><b>E</b> Pick Up / Drop</span>
+        <span><b>Esc</b> Free Cursor</span>
+      </div>
+    </div>
 
     <section class="dock" aria-label="Workbench controls">
       <div class="dock-left">
@@ -164,6 +234,9 @@ export function createHud(
   const menuBtn = root.querySelector('#menu-btn');
   const compactMenu = root.querySelector('#compact-menu');
   const supportPill = root.querySelector('#support-pill');
+  const doingPill = root.querySelector('#doing-pill');
+  const aimPill = root.querySelector('#aim-pill');
+  const moveKeyBtns = root.querySelectorAll('[data-move-key]');
   const blueprintBtn = root.querySelector('#blueprint-btn');
   const specsBtn = root.querySelector('#specs-btn');
   const olaDrawer = root.querySelector('#ola-drawer');
@@ -212,6 +285,34 @@ export function createHud(
     });
     actionsDrawer.appendChild(btn);
   }
+
+  function refreshAimPill() {
+    aimPill.textContent = `Aim: ${currentAimLabel} | Hand: ${currentHandLabel}`;
+  }
+
+  moveKeyBtns.forEach((btn) => {
+    const code = btn.dataset.moveKey;
+    const setDown = (down) => {
+      btn.classList.toggle('active', down);
+      onMoveKey?.(code, down);
+    };
+    btn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      setDown(true);
+    });
+    btn.addEventListener('pointerup', () => setDown(false));
+    btn.addEventListener('pointerleave', () => setDown(false));
+    btn.addEventListener('pointercancel', () => setDown(false));
+  });
+
+  window.addEventListener('keydown', (e) => {
+    const btn = root.querySelector(`[data-move-key="${e.code}"]`);
+    if (btn) btn.classList.add('active');
+  });
+  window.addEventListener('keyup', (e) => {
+    const btn = root.querySelector(`[data-move-key="${e.code}"]`);
+    if (btn) btn.classList.remove('active');
+  });
 
   modeBtns.forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -350,10 +451,14 @@ export function createHud(
 
   function setHoverInfo(info) {
     if (!info) {
+      currentAimLabel = 'Free Look';
+      refreshAimPill();
       tooltip.classList.add('hidden');
       return;
     }
     lastDwellKey = info.key;
+    currentAimLabel = info.title;
+    refreshAimPill();
     tooltip.innerHTML = `<strong>${info.title}</strong><span>${info.hint}</span>`;
     tooltip.style.left = `${Math.min(window.innerWidth - 230, info.clientX + 14)}px`;
     tooltip.style.top = `${Math.max(70, info.clientY - 46)}px`;
@@ -423,6 +528,7 @@ export function createHud(
     drawerToggle.classList.toggle('hidden', view.mode === 'test');
     if (view.mode === 'test') actionsDrawer.classList.add('hidden');
     root.classList.toggle('test-mode', view.mode === 'test');
+    root.querySelector('#inspect-btn').classList.toggle('hidden', view.mode !== 'practice' || view.done);
     timerStat.textContent = `${view.elapsedSeconds}s`;
     wrongStat.textContent = `Mistakes: ${view.wrongActions}`;
     meterValue.textContent = view.meterReading;
@@ -431,11 +537,18 @@ export function createHud(
     const mastered = getMasteredSteps();
     const isStepMastered = Boolean(view.expectedAction && mastered[view.expectedAction]);
     if (view.mode === 'test') {
+      doingPill.textContent = view.done ? `Verdict: ${view.verdict}` : 'Blind Test: Verify & Lockout';
       supportPill.textContent = 'Test: 0 Assists';
-    } else if (isStepMastered && view.hintLevel === 0) {
-      supportPill.textContent = 'Mastered Step';
-    } else {
+    } else if (view.done) {
+      doingPill.textContent = `Round Complete: ${view.verdict}`;
       supportPill.textContent = `Assists: ${view.hintLevel}/3`;
+    } else {
+      doingPill.textContent = (view.expectedAction && STEP_TEXT[view.expectedAction]) || 'Inspect Scooter Bay';
+      if (isStepMastered && view.hintLevel === 0) {
+        supportPill.textContent = 'Mastered Step';
+      } else {
+        supportPill.textContent = `Assists: ${view.hintLevel}/3`;
+      }
     }
     hintPullBtn.classList.toggle('hidden', view.mode !== 'practice' || view.done);
 
@@ -498,13 +611,92 @@ export function createHud(
     }
   }
 
+  const inspectBtn = root.querySelector('#inspect-btn');
+  const inspectionPanel = root.querySelector('#inspection-panel');
+  const inspectionSlider = root.querySelector('#inspection-slider');
+  let inspectionActive = false;
+
+  const topbar = root.querySelector('.topbar');
+  const statusRibbon = root.querySelector('.status-ribbon');
+  const alignStatusRibbon = () => {
+    const bottom = topbar.getBoundingClientRect().bottom;
+    statusRibbon.style.top = bottom > 60 ? `${Math.ceil(bottom + 6)}px` : '';
+  };
+  if (typeof ResizeObserver !== 'undefined') {
+    const observer = new ResizeObserver(alignStatusRibbon);
+    observer.observe(topbar);
+  }
+  window.addEventListener('resize', alignStatusRibbon);
+  alignStatusRibbon();
+
+  inspectBtn.addEventListener('click', () => {
+    if (inspectionActive) onInspection?.('close');
+    else {
+      compactMenu.classList.add('hidden');
+      olaDrawer.classList.add('hidden');
+      actionsDrawer.classList.add('hidden');
+      onInspection?.('open', 'teardown');
+    }
+  });
+  root.querySelectorAll('[data-inspection-view]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (btn.getAttribute('aria-pressed') !== 'true') {
+        onInspection?.('open', btn.dataset.inspectionView);
+      }
+    });
+  });
+  root.querySelector('#inspection-exit').addEventListener('click', () => onInspection?.('close'));
+  root.querySelector('#inspection-prev').addEventListener('click', () => onInspection?.('previous'));
+  root.querySelector('#inspection-next').addEventListener('click', () => onInspection?.('next'));
+  root.querySelector('#inspection-reassemble').addEventListener('click', () => onInspection?.('reassemble'));
+  inspectionSlider.addEventListener('input', () => {
+    onInspection?.('explosion', Number(inspectionSlider.value) / 100);
+  });
+
+  function renderInspection(state) {
+    inspectionActive = Boolean(state.active);
+    root.classList.toggle('inspecting', inspectionActive);
+    inspectionPanel.classList.toggle('hidden', !inspectionActive);
+    inspectBtn.classList.toggle('active-toggle', inspectionActive);
+    inspectBtn.setAttribute('aria-expanded', String(inspectionActive));
+    blueprintActive = Boolean(state.blueprint);
+    blueprintBtn.classList.toggle('active-toggle', blueprintActive);
+    blueprintBtn.textContent = blueprintActive ? 'Blueprint: ON' : 'Blueprint';
+    if (!inspectionActive) return;
+
+    setHoverInfo(null);
+    root.querySelectorAll('[data-inspection-view]').forEach((btn) => {
+      const selected = btn.dataset.inspectionView === state.view;
+      btn.classList.toggle('active', selected);
+      btn.setAttribute('aria-pressed', String(selected));
+    });
+    root.querySelector('#inspection-generation').textContent = state.generation;
+    root.querySelector('#inspection-count').textContent = state.view === 'teardown'
+      ? `Step ${state.step + 1} of ${state.stepCount}`
+      : `${Math.round(state.explosion * 100)}% separated`;
+    root.querySelector('#inspection-title').textContent = state.title;
+    root.querySelector('#inspection-description').textContent = state.description;
+    root.querySelector('#inspection-selected').classList.toggle('hidden', !state.selected);
+    root.querySelector('#inspection-selected-name').textContent = state.selected?.name || '';
+    root.querySelector('#inspection-selected-description').textContent = state.selected?.description || '';
+    root.querySelector('#inspection-slider-row').classList.toggle('hidden', state.view !== 'gen3');
+    inspectionSlider.value = String(Math.round(state.explosion * 100));
+    root.querySelector('#inspection-prev').disabled = !state.canPrevious;
+    root.querySelector('#inspection-next').disabled = !state.canNext;
+    root.querySelector('#inspection-notice').textContent =
+      `${state.notice} Training timer is paused. Select a component to read about it.`;
+  }
+
   function setHeldTool(label) {
+    currentHandLabel = label || 'Empty';
+    refreshAimPill();
     pickupBtn.classList.toggle('active-toggle', Boolean(label));
     pickupBtn.textContent = label ? `Put Down (${label})` : 'Pick Up';
   }
 
   return {
     render,
+    renderInspection,
     setHoverInfo,
     noteClickedObject,
     setHeldTool,

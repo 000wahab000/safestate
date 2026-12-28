@@ -21,16 +21,23 @@ function sync(view, { speak = true } = {}) {
   if (speak) announceTransition(prev, view);
 }
 
+function exitInspection() {
+  if (workbench?.isInspecting()) workbench.inspectionCommand('close');
+}
+
 function handleAction(action, objectKey = null) {
+  exitInspection();
   if (objectKey) hud.noteClickedObject(objectKey);
   sync(doAction(action));
 }
 
 function handleStartRound(mode, trap) {
+  if (workbench?.isInspecting()) workbench.inspectionCommand('reset');
   sync(startRound(mode, trap));
 }
 
 function handleRequestHint() {
+  exitInspection();
   if (typeof requestHint === 'function') {
     sync(requestHint());
   }
@@ -46,8 +53,16 @@ async function boot() {
     onToggleBlueprint: (enabled) => workbench.setBlueprintMode(enabled),
     onSelectVariant: (variant) => workbench.setScooterVariant(variant),
     onFocusPart: (key) => workbench.focusComponent(key),
-    onDropTools: () => workbench.dropTools(),
-    onPickUp: () => workbench.pickUpOrDrop(),
+    onDropTools: () => {
+      exitInspection();
+      workbench.dropTools();
+    },
+    onPickUp: () => {
+      exitInspection();
+      workbench.pickUpOrDrop();
+    },
+    onInspection: (command, value) => workbench?.inspectionCommand(command, value),
+    onMoveKey: (code, down) => workbench.setControlKey(code, down),
   });
 
   workbench = await createWorkbench(canvas, hud.getXrMount(), {
@@ -56,11 +71,13 @@ async function boot() {
     onRequestHint: handleRequestHint,
     onStartRound: handleStartRound,
     onHeldChange: (label) => hud.setHeldTool(label),
+    onInspectionChange: (state) => hud.renderInspection(state),
   });
 
   handleStartRound('practice', 'charger');
 
   setInterval(() => {
+    if (workbench.isInspecting()) return;
     const view = tick(1);
     // Verstraete et al. (2025): fade level-1 auto-push on steps mastered in prior rounds
     if (view.mode === 'practice' && view.hintLevel === 1 && view.expectedAction) {

@@ -6,6 +6,7 @@ https://creativecommons.org/licenses/by/4.0/
 Packed web mesh redistributed by gourav221b/bike-kolkata
 https://github.com/gourav221b/bike-kolkata
 SafeState uses this as the hangar training scooter. Training connectors, meter targets, and LOTO parts are original scene geometry.
+In inspection mode, SafeState separates this mesh into movable sections at runtime. The original GLB file is unchanged. Internal components shown during inspection are original, illustrative scene geometry.
 This project is not affiliated with Ola Electric.
 
 commuter-scooter.glb

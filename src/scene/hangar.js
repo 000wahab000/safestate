@@ -244,6 +244,7 @@ export function buildHangarAndLift({
 
   // 4. Rolling HV Diagnostic Side Cart (in front-right at x=0.45, z=0.68, top at y=0.76)
   const cart = new THREE.Group();
+  cart.name = 'diagnostic_cart';
   const cartTop = new THREE.Mesh(new RoundedBoxGeometry(1.18, 0.045, 0.52, 2, 0.01), steelMat);
   cartTop.position.set(0.45, 0.74, 0.68);
   cartTop.castShadow = true;
