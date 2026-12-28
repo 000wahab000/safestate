@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { createScooterParts } from './scooterParts.js';
+import { createFallbackInspectionParts } from './scooterInspection.js';
 
 function makeDashTexture(anisotropy = 4) {
   const canvas = document.createElement('canvas');
@@ -590,6 +592,7 @@ export function buildOlaScooter({ anisotropy, brushedRoughness }) {
     darkTrimMat,
     setBlueprintMode,
     setVariant,
+    createInspectionParts: () => createFallbackInspectionParts(scooter),
   };
 }
 
@@ -662,5 +665,6 @@ export async function loadHeroScooter({ anisotropy = 4, brushedRoughness } = {})
     darkTrimMat,
     setBlueprintMode,
     setVariant,
+    createInspectionParts: () => createScooterParts(scooter),
   };
 }
