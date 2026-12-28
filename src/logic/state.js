@@ -17,8 +17,8 @@ function toView(s) {
     chargerConnected: s.chargerConnected,
     lockFitted: s.lockFitted,
     lockClosed: s.lockClosed,
-    needsLockClose: s.trap === 'open_lock' && s.lockOpenDetected && !s.lockRepaired,
-    needsMeterReplacement: s.trap === 'faulty_meter' && s.meterFaultDetected && !s.meterReplaced,
+    needsLockClose: false,
+    needsMeterReplacement: false,
     provenBefore: s.provenBefore,
     testedWork: s.testedWork,
     provenAfter: s.provenAfter,
@@ -61,24 +61,17 @@ function clearTests(s) {
   s.voltage = null;
 }
 
-const TRAPS = ['charger', 'faulty_meter', 'open_lock'];
-
 export function startRound(mode = 'practice', trap = 'charger') {
   const resolvedMode = mode === 'test' ? 'test' : 'practice';
-  const resolvedTrap =
-    trap === 'random'
-      ? TRAPS[Math.floor(Math.random() * TRAPS.length)]
-      : trap === 'none' || TRAPS.includes(trap)
-        ? trap
-        : 'charger';
+  const TRAPS = ['charger', 'faulty_meter', 'open_lock'];
+  const picked = trap === 'random' ? TRAPS[Math.floor(Math.random() * TRAPS.length)] : trap;
+  const resolvedTrap = [...TRAPS, 'none'].includes(picked) ? picked : 'charger';
   state = {
     mode: resolvedMode,
     trap: resolvedTrap,
     selectedTrap: trap === 'random' ? 'random' : resolvedTrap,
-    lockOpenDetected: false,
-    lockRepaired: false,
-    meterFaultDetected: false,
-    meterReplaced: false,
+    latchFound: false,
+    meterFaultSeen: false,
     switchOff: false,
     batteryUnplugged: false,
     chargerConnected: resolvedTrap === 'charger',
@@ -182,65 +175,33 @@ export function doAction(name) {
       if (!s.lockFitted) {
         ok = false;
         recordWrong(s, 'Fit the lockout cover before checking it.');
-      } else if (s.trap === 'open_lock' && !s.lockRepaired) {
-        s.lockClosed = false;
-        const message = 'Lockout cover is NOT closed. Select the lock to close it.';
-        if (!s.lockOpenDetected) {
-          s.lockOpenDetected = true;
-          advanceStep(s, message);
-        } else {
-          s.message = message;
-        }
       } else {
-        if (!s.lockClosed) clearTests(s);
-        s.lockClosed = true;
+        if (s.trap === 'open_lock' && !s.latchFound) {
+          s.latchFound = true;
+          s.message = 'The latch was open! Push it shut, then check the lock again.';
+          break;
+        }
+        if (!s.lockClosed) clearTests(s); s.lockClosed = true;
         advanceStep(s, 'Lock verified closed.');
       }
       break;
 
-    case ACTIONS.CLOSE_LOCK:
-      if (s.trap === 'open_lock' && s.lockOpenDetected && !s.lockRepaired) {
-        s.lockRepaired = true;
-        clearTests(s);
-        advanceStep(s, 'Lockout latch closed. Check the lock to verify it.');
-      } else {
-        ok = false;
-        recordWrong(s, 'There is no detected open lock to close.');
-      }
-      break;
-
-    case ACTIONS.REPLACE_METER:
-      if (s.trap === 'faulty_meter' && s.meterFaultDetected && !s.meterReplaced) {
-        s.meterReplaced = true;
-        clearTests(s);
-        advanceStep(s, 'Faulty meter replaced. Prove the new meter on the Known Source.');
-      } else {
-        ok = false;
-        recordWrong(s, 'There is no detected faulty meter to replace.');
-      }
-      break;
-
     case ACTIONS.CHECK_KNOWN_SOURCE:
-      if (s.trap === 'faulty_meter' && !s.meterReplaced) {
-        s.voltage = 0.0;
-        const message = 'Known source reads 0.0 V — meter is faulty. Select the multimeter to replace it.';
-        if (!s.meterFaultDetected) {
-          s.meterFaultDetected = true;
-          advanceStep(s, message);
-        } else {
-          s.message = message;
-        }
+      if (s.trap === 'faulty_meter' && !s.meterFaultSeen) {
+        s.meterFaultSeen = true;
+        s.voltage = 0;
+        s.message = 'Known source reads 0.0 V.';
+        break;
+      }
+      s.voltage = PACK_VOLTAGE;
+      if (!s.provenBefore) {
+        s.provenBefore = true;
+        advanceStep(s, `Known source reads ${PACK_VOLTAGE.toFixed(1)} V. Meter proven live.`);
+      } else if (s.testedWork && !s.provenAfter) {
+        s.provenAfter = true;
+        advanceStep(s, `Known source still reads ${PACK_VOLTAGE.toFixed(1)} V. Meter re-verified.`);
       } else {
-        s.voltage = PACK_VOLTAGE;
-        if (!s.provenBefore) {
-          s.provenBefore = true;
-          advanceStep(s, `Known source reads ${PACK_VOLTAGE.toFixed(1)} V. Meter proven live.`);
-        } else if (s.testedWork && !s.provenAfter) {
-          s.provenAfter = true;
-          advanceStep(s, `Known source still reads ${PACK_VOLTAGE.toFixed(1)} V. Meter re-verified.`);
-        } else {
-          s.message = `Known source reads ${PACK_VOLTAGE.toFixed(1)} V.`;
-        }
+        s.message = `Known source reads ${PACK_VOLTAGE.toFixed(1)} V.`;
       }
       break;
 

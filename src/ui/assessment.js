@@ -39,15 +39,15 @@ export function computeVRTSS(report) {
 
   const hasOk = (action) => log.some((e) => e.ok && e.action === action);
   const wrongFor = (actions) => log.filter((e) => !e.ok && actions.includes(e.action)).length;
-  const checksAfterRecovery = (trap, recovery, check) => {
+  const checksAfterFirst = (trap, trigger) => {
     let entries = log;
     if (report?.trap === trap) {
-      const index = log.findIndex((e) => e.ok && e.action === recovery);
+      const index = log.findIndex((e) => e.ok && e.action === trigger);
       entries = index === -1 ? [] : log.slice(index + 1);
     }
-    return entries.filter((e) => e.ok && e.action === check).length;
+    return entries.filter((e) => e.ok && e.action === trigger).length;
   };
-  const verifiedLock = checksAfterRecovery('open_lock', ACTIONS.CLOSE_LOCK, ACTIONS.CHECK_LOCK) > 0;
+  const verifiedLock = checksAfterFirst('open_lock', ACTIONS.CHECK_LOCK) > 0;
 
   const isolation = Math.max(
     0,
@@ -59,9 +59,9 @@ export function computeVRTSS(report) {
     0,
     (hasOk(ACTIONS.FIT_LOCK) ? 50 : 0) +
       (verifiedLock ? 50 : 0) -
-      wrongFor([ACTIONS.FIT_LOCK, ACTIONS.CHECK_LOCK, ACTIONS.CLOSE_LOCK]) * 20
+      wrongFor([ACTIONS.FIT_LOCK, ACTIONS.CHECK_LOCK]) * 20
   );
-  const knownChecks = checksAfterRecovery('faulty_meter', ACTIONS.REPLACE_METER, ACTIONS.CHECK_KNOWN_SOURCE);
+  const knownChecks = checksAfterFirst('faulty_meter', ACTIONS.CHECK_KNOWN_SOURCE);
   const verification = Math.max(
     0,
     (knownChecks >= 1 ? 35 : 0) +

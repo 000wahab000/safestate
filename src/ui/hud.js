@@ -65,9 +65,9 @@ export function createHud(
     <aside id="compact-menu" class="compact-menu hidden" aria-label="Bay menu">
       <select id="trap-select" aria-label="Scenario">
         <option value="charger">Trap: Charger Connected</option>
-        <option value="faulty_meter">Trap: Faulty Meter</option>
         <option value="open_lock">Trap: Open Lock</option>
-        <option value="random">Trap: Random</option>
+        <option value="faulty_meter">Trap: Faulty Meter</option>
+        <option value="random">Random Trap</option>
         <option value="none">No Trap (Happy Path)</option>
       </select>
       <div class="segmented pov-group" role="group" aria-label="Camera views">

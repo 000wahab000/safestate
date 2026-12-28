@@ -15,8 +15,8 @@ export function getExpectedSequence(trap = 'none') {
   const seq = [ACTIONS.SWITCH_OFF];
   if (trap === 'charger') seq.push(ACTIONS.UNPLUG_CHARGER);
   seq.push(ACTIONS.UNPLUG_BATTERY, ACTIONS.FIT_LOCK, ACTIONS.CHECK_LOCK);
-  if (trap === 'open_lock') seq.push(ACTIONS.CLOSE_LOCK, ACTIONS.CHECK_LOCK);
-  if (trap === 'faulty_meter') seq.push(ACTIONS.CHECK_KNOWN_SOURCE, ACTIONS.REPLACE_METER);
+  if (trap === 'open_lock') seq.push(ACTIONS.CHECK_LOCK);
+  if (trap === 'faulty_meter') seq.push(ACTIONS.CHECK_KNOWN_SOURCE);
   seq.push(
     ACTIONS.CHECK_KNOWN_SOURCE,
     ACTIONS.TEST_WORK_POINT,
