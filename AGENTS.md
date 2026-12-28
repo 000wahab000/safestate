@@ -31,7 +31,7 @@ SafeState is an adaptive XR/3D training and competency assessment web app for el
 
 ## Shared Logic <-> Scene Contract (Do Not Break)
 
-Person B reads ONLY from the `view` object returned by Person A's logic module. Currently `src/main.js` imports `./scene/fakeLogic.js`; at **Session 3**, Person A swaps that **single import line** in `src/main.js` to `./logic/index.js` and adds `faulty_meter`, `open_lock`, and `random` `<option>` values inside `#trap-select` in `src/ui/hud.js`.
+Person B reads ONLY from the `view` object returned by Person A's logic module. `src/main.js` imports `./logic/index.js`.
 
 ### 1. Required Exports from `src/logic/index.js`
 
@@ -53,7 +53,9 @@ Every function returns a fresh `view` snapshot object.
 | `UNPLUG_BATTERY` | `battery_connector` | Disconnect main 54V battery plug |
 | `FIT_LOCK` | `lock` | Place lockout cover over unplugged battery connector |
 | `CHECK_LOCK` | `lock` | Tug/verify lockout latch is physically closed |
+| `CLOSE_LOCK` | `lock` | Close a lockout latch detected as open, then verify with `CHECK_LOCK` |
 | `CHECK_KNOWN_SOURCE` | `known_source` | Probe known 54V live source (Live-Dead-Live before & after) |
+| `REPLACE_METER` | `meter` | Replace a meter detected as faulty, then repeat Live-Dead-Live |
 | `TEST_WORK_POINT` | `work_point` | Probe controller work-point terminals |
 | `DECLARE_SAFE` | `DECLARE_SAFE` | Trainee declares system safe to work |
 
@@ -69,6 +71,9 @@ Every function returns a fresh `view` snapshot object.
   chargerConnected: boolean,
   lockFitted: boolean,
   lockClosed: boolean,
+  needsLockClose: boolean,        // open lock detected and awaiting closure
+  needsMeterReplacement: boolean, // faulty meter detected and awaiting replacement
+  selectedTrap: string,           // original selection, including 'random'
   provenBefore: boolean,
   testedWork: boolean,
   provenAfter: boolean,

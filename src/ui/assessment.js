@@ -39,6 +39,15 @@ export function computeVRTSS(report) {
 
   const hasOk = (action) => log.some((e) => e.ok && e.action === action);
   const wrongFor = (actions) => log.filter((e) => !e.ok && actions.includes(e.action)).length;
+  const checksAfterRecovery = (trap, recovery, check) => {
+    let entries = log;
+    if (report?.trap === trap) {
+      const index = log.findIndex((e) => e.ok && e.action === recovery);
+      entries = index === -1 ? [] : log.slice(index + 1);
+    }
+    return entries.filter((e) => e.ok && e.action === check).length;
+  };
+  const verifiedLock = checksAfterRecovery('open_lock', ACTIONS.CLOSE_LOCK, ACTIONS.CHECK_LOCK) > 0;
 
   const isolation = Math.max(
     0,
@@ -49,10 +58,10 @@ export function computeVRTSS(report) {
   const loto = Math.max(
     0,
     (hasOk(ACTIONS.FIT_LOCK) ? 50 : 0) +
-      (hasOk(ACTIONS.CHECK_LOCK) ? 50 : 0) -
-      wrongFor([ACTIONS.FIT_LOCK, ACTIONS.CHECK_LOCK]) * 20
+      (verifiedLock ? 50 : 0) -
+      wrongFor([ACTIONS.FIT_LOCK, ACTIONS.CHECK_LOCK, ACTIONS.CLOSE_LOCK]) * 20
   );
-  const knownChecks = log.filter((e) => e.ok && e.action === ACTIONS.CHECK_KNOWN_SOURCE).length;
+  const knownChecks = checksAfterRecovery('faulty_meter', ACTIONS.REPLACE_METER, ACTIONS.CHECK_KNOWN_SOURCE);
   const verification = Math.max(
     0,
     (knownChecks >= 1 ? 35 : 0) +

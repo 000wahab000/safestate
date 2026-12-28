@@ -11,11 +11,14 @@ function toView(s) {
   return {
     mode: s.mode,
     trap: s.trap,
+    selectedTrap: s.selectedTrap,
     switchOff: s.switchOff,
     batteryUnplugged: s.batteryUnplugged,
     chargerConnected: s.chargerConnected,
     lockFitted: s.lockFitted,
     lockClosed: s.lockClosed,
+    needsLockClose: s.trap === 'open_lock' && s.lockOpenDetected && !s.lockRepaired,
+    needsMeterReplacement: s.trap === 'faulty_meter' && s.meterFaultDetected && !s.meterReplaced,
     provenBefore: s.provenBefore,
     testedWork: s.testedWork,
     provenAfter: s.provenAfter,
@@ -71,6 +74,11 @@ export function startRound(mode = 'practice', trap = 'charger') {
   state = {
     mode: resolvedMode,
     trap: resolvedTrap,
+    selectedTrap: trap === 'random' ? 'random' : resolvedTrap,
+    lockOpenDetected: false,
+    lockRepaired: false,
+    meterFaultDetected: false,
+    meterReplaced: false,
     switchOff: false,
     batteryUnplugged: false,
     chargerConnected: resolvedTrap === 'charger',
@@ -174,10 +182,15 @@ export function doAction(name) {
       if (!s.lockFitted) {
         ok = false;
         recordWrong(s, 'Fit the lockout cover before checking it.');
-      } else if (s.trap === 'open_lock') {
-        ok = false;
+      } else if (s.trap === 'open_lock' && !s.lockRepaired) {
         s.lockClosed = false;
-        recordWrong(s, 'Lockout cover is NOT closed — latch failed verification.');
+        const message = 'Lockout cover is NOT closed. Select the lock to close it.';
+        if (!s.lockOpenDetected) {
+          s.lockOpenDetected = true;
+          advanceStep(s, message);
+        } else {
+          s.message = message;
+        }
       } else {
         if (!s.lockClosed) clearTests(s);
         s.lockClosed = true;
@@ -185,11 +198,38 @@ export function doAction(name) {
       }
       break;
 
-    case ACTIONS.CHECK_KNOWN_SOURCE:
-      if (s.trap === 'faulty_meter') {
+    case ACTIONS.CLOSE_LOCK:
+      if (s.trap === 'open_lock' && s.lockOpenDetected && !s.lockRepaired) {
+        s.lockRepaired = true;
+        clearTests(s);
+        advanceStep(s, 'Lockout latch closed. Check the lock to verify it.');
+      } else {
         ok = false;
+        recordWrong(s, 'There is no detected open lock to close.');
+      }
+      break;
+
+    case ACTIONS.REPLACE_METER:
+      if (s.trap === 'faulty_meter' && s.meterFaultDetected && !s.meterReplaced) {
+        s.meterReplaced = true;
+        clearTests(s);
+        advanceStep(s, 'Faulty meter replaced. Prove the new meter on the Known Source.');
+      } else {
+        ok = false;
+        recordWrong(s, 'There is no detected faulty meter to replace.');
+      }
+      break;
+
+    case ACTIONS.CHECK_KNOWN_SOURCE:
+      if (s.trap === 'faulty_meter' && !s.meterReplaced) {
         s.voltage = 0.0;
-        recordWrong(s, 'Known source reads 0.0 V — meter is faulty and cannot prove Live.');
+        const message = 'Known source reads 0.0 V — meter is faulty. Select the multimeter to replace it.';
+        if (!s.meterFaultDetected) {
+          s.meterFaultDetected = true;
+          advanceStep(s, message);
+        } else {
+          s.message = message;
+        }
       } else {
         s.voltage = PACK_VOLTAGE;
         if (!s.provenBefore) {

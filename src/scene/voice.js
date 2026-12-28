@@ -87,6 +87,11 @@ export function buildVoiceLine(prev, next) {
     return 'Warning! Work point still reads 54 volts. Power is still feeding the controller. Check for a connected charger.';
   }
 
+  if (next.needsLockClose && !prev.needsLockClose) return next.message;
+  if (next.needsMeterReplacement && !prev.needsMeterReplacement) return next.message;
+  if (prev.needsLockClose && !next.needsLockClose && next.lockFitted) return next.message;
+  if (prev.needsMeterReplacement && !next.needsMeterReplacement && next.switchOff) return next.message;
+
   if (next.switchOff && !prev.switchOff) return 'Key switch off.';
   if (!next.chargerConnected && prev.chargerConnected) return 'Charger disconnected. Re-verify zero voltage before declaring safe.';
   if (next.batteryUnplugged && !prev.batteryUnplugged) return 'Main battery plug disconnected.';

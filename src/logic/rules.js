@@ -23,7 +23,7 @@ export function getFailureReasons(s) {
   if (!s.batteryUnplugged) reasons.push('Battery connector is still plugged in.');
   if (s.chargerConnected) reasons.push('Charger is still connected and feeding power to the work point.');
   if (!s.lockFitted || !s.lockClosed) reasons.push('Lockout device is not fitted and verified closed.');
-  if (s.trap === 'faulty_meter') {
+  if (s.trap === 'faulty_meter' && !s.meterReplaced) {
     reasons.push('Test meter is faulty (failed to read Live on Known Source).');
   }
   if (!s.provenBefore || !s.testedWork || !s.provenAfter) {

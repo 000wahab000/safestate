@@ -193,11 +193,34 @@ function drawSpatialBoard(board, view) {
   ctx.fillText(`METER: ${view.meterReading}`, 40, 168);
 
   ctx.fillStyle = '#f8fafc';
-  ctx.font = '34px system-ui, sans-serif';
-  ctx.fillText((view.message || '').slice(0, 52), 40, 250);
+  ctx.font = '28px system-ui, sans-serif';
+  const wrap = (text) => {
+    const lines = [];
+    let line = '';
+    for (const word of text.split(/\s+/)) {
+      const candidate = line ? `${line} ${word}` : word;
+      if (line && ctx.measureText(candidate).width > 944) {
+        lines.push(line);
+        line = word;
+      } else {
+        line = candidate;
+      }
+    }
+    if (line) lines.push(line);
+    return lines;
+  };
+  let textY = 220;
+  for (const line of wrap(view.message || '')) {
+    ctx.fillText(line, 40, textY);
+    textY += 32;
+  }
   if (view.hintText) {
     ctx.fillStyle = '#fde68a';
-    ctx.fillText(`HINT: ${view.hintText.slice(0, 52)}`, 40, 304);
+    textY += 8;
+    for (const line of wrap(`HINT: ${view.hintText}`)) {
+      ctx.fillText(line, 40, textY);
+      textY += 32;
+    }
   }
   if (view.done) {
     const score = view.report ? computeVRTSS(view.report) : null;
@@ -548,7 +571,7 @@ export async function createWorkbench(
     'Multimeter',
     new THREE.Vector3(0.62, 1.08, 0.78),
     new THREE.Vector3(0.45, 0.83, 0.68),
-    [meterBody, meterDial]
+    [meterBody, meterDial, screenMesh]
   );
 
   function makeProbe(color, x) {
@@ -802,7 +825,7 @@ export async function createWorkbench(
         return;
       }
       if (key === 'xr_practice' || key === 'xr_test' || key === 'xr_reset') {
-        const trap = currentView?.trap || 'charger';
+        const trap = currentView?.selectedTrap || currentView?.trap || 'charger';
         const mode = key === 'xr_test' ? 'test' : key === 'xr_practice' ? 'practice' : currentView?.mode || 'practice';
         onStartRound?.(mode, trap);
         return;
@@ -916,7 +939,10 @@ export async function createWorkbench(
       case 'charger_connector':
         return ACTIONS.UNPLUG_CHARGER;
       case 'lock':
+        if (currentView.needsLockClose) return ACTIONS.CLOSE_LOCK;
         return currentView.lockFitted ? ACTIONS.CHECK_LOCK : ACTIONS.FIT_LOCK;
+      case 'meter':
+        return currentView.needsMeterReplacement ? ACTIONS.REPLACE_METER : null;
       case 'known_source':
         return ACTIONS.CHECK_KNOWN_SOURCE;
       case 'work_point':
@@ -944,9 +970,9 @@ export async function createWorkbench(
   function dispatchWithEffects(action) {
     lastActionKey = hoveredKey;
     hands.triggerReach();
-    if (action === ACTIONS.SWITCH_OFF || action === ACTIONS.UNPLUG_BATTERY || action === ACTIONS.UNPLUG_CHARGER) {
+    if (action === ACTIONS.SWITCH_OFF || action === ACTIONS.UNPLUG_BATTERY || action === ACTIONS.UNPLUG_CHARGER || action === ACTIONS.REPLACE_METER) {
       playClick();
-    } else if (action === ACTIONS.FIT_LOCK || action === ACTIONS.CHECK_LOCK) {
+    } else if (action === ACTIONS.FIT_LOCK || action === ACTIONS.CHECK_LOCK || action === ACTIONS.CLOSE_LOCK) {
       if (action === ACTIONS.FIT_LOCK && heldItem === 'lock') setHeldItem(null);
       playLockClack();
     } else if (action === ACTIONS.CHECK_KNOWN_SOURCE || action === ACTIONS.TEST_WORK_POINT) {
@@ -976,7 +1002,10 @@ export async function createWorkbench(
     const actionable = key && resolveAction(key);
     canvas.style.cursor = pointerLocked ? 'none' : actionable ? 'pointer' : 'grab';
     if (onHover) {
-      onHover(key && OBJECT_DISPLAY[key] ? { key, ...OBJECT_DISPLAY[key], clientX, clientY } : null);
+      let hint = OBJECT_DISPLAY[key]?.hint;
+      if (key === 'lock' && currentView?.needsLockClose) hint = 'Click to close the open lockout latch';
+      if (key === 'meter' && currentView?.needsMeterReplacement) hint = 'Click to replace the faulty multimeter';
+      onHover(key && OBJECT_DISPLAY[key] ? { key, ...OBJECT_DISPLAY[key], hint, clientX, clientY } : null);
     }
     for (const [partKey, ctrl] of Object.entries(labelControllers)) {
       ctrl.sprite.visible = partKey === key;

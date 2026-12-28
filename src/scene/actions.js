@@ -4,7 +4,9 @@ export const ACTIONS = Object.freeze({
   UNPLUG_CHARGER: 'UNPLUG_CHARGER',
   FIT_LOCK: 'FIT_LOCK',
   CHECK_LOCK: 'CHECK_LOCK',
+  CLOSE_LOCK: 'CLOSE_LOCK',
   CHECK_KNOWN_SOURCE: 'CHECK_KNOWN_SOURCE',
+  REPLACE_METER: 'REPLACE_METER',
   TEST_WORK_POINT: 'TEST_WORK_POINT',
   DECLARE_SAFE: 'DECLARE_SAFE',
 });
@@ -12,10 +14,10 @@ export const ACTIONS = Object.freeze({
 export function getExpectedSequence(trap = 'none') {
   const seq = [ACTIONS.SWITCH_OFF];
   if (trap === 'charger') seq.push(ACTIONS.UNPLUG_CHARGER);
+  seq.push(ACTIONS.UNPLUG_BATTERY, ACTIONS.FIT_LOCK, ACTIONS.CHECK_LOCK);
+  if (trap === 'open_lock') seq.push(ACTIONS.CLOSE_LOCK, ACTIONS.CHECK_LOCK);
+  if (trap === 'faulty_meter') seq.push(ACTIONS.CHECK_KNOWN_SOURCE, ACTIONS.REPLACE_METER);
   seq.push(
-    ACTIONS.UNPLUG_BATTERY,
-    ACTIONS.FIT_LOCK,
-    ACTIONS.CHECK_LOCK,
     ACTIONS.CHECK_KNOWN_SOURCE,
     ACTIONS.TEST_WORK_POINT,
     ACTIONS.CHECK_KNOWN_SOURCE,
