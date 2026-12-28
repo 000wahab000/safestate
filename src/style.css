@@ -262,6 +262,27 @@ select,
   font-size: 0.82rem;
 }
 
+.hazard-reminder {
+  margin: 0;
+  font-size: 0.8rem;
+  color: #fde68a;
+}
+
+.familiar-steps {
+  margin: 0;
+  padding-left: 1.2rem;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  color: #e2e8f0;
+  font-size: 0.9rem;
+  line-height: 1.4;
+}
+
+#familiar-modal {
+  z-index: 30;
+}
+
 .dock-right {
   position: relative;
   display: flex;

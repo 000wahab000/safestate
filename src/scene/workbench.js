@@ -980,6 +980,7 @@ export async function createWorkbench(
   stageGroup.add(worldGroup);
 
   renderer.xr.addEventListener('sessionstart', () => {
+    hands.root.visible = false;
     roomGroup.visible = true;
     spatialBoard.mesh.visible = true;
     worldGroup.position.set(0, 0, 0);
@@ -992,6 +993,7 @@ export async function createWorkbench(
     }).catch(() => {});
   });
   renderer.xr.addEventListener('sessionend', () => {
+    hands.root.visible = true;
     roomGroup.visible = true;
     spatialBoard.mesh.visible = false;
     worldGroup.position.set(0, 0, 0);
@@ -1002,6 +1004,8 @@ export async function createWorkbench(
 
   let currentView = null;
   let hoveredKey = null;
+  let lastHandYaw = 0;
+  let lastHandPitch = -0.12;
   let heldItem = null;
   let probeAnim = 0;
   let probeTarget = new THREE.Vector3();
@@ -1694,7 +1698,17 @@ export async function createWorkbench(
       pressedKeys.KeyW || pressedKeys.KeyS || pressedKeys.KeyA || pressedKeys.KeyD ||
       pressedKeys.ArrowUp || pressedKeys.ArrowDown || pressedKeys.ArrowLeft || pressedKeys.ArrowRight
     );
-    hands.update(dt, t, isMoving);
+    const lookYaw = locomotion.yaw - lastHandYaw;
+    const lookPitch = locomotion.pitch - lastHandPitch;
+    lastHandYaw = locomotion.yaw;
+    lastHandPitch = locomotion.pitch;
+    hands.update(dt, t, {
+      moving: isMoving,
+      lookYaw,
+      lookPitch,
+      hovering: Boolean(hoveredKey),
+      presenting: renderer.xr.isPresenting,
+    });
 
     if (heldItem) {
       const holdPos = new THREE.Vector3();

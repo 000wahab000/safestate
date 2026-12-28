@@ -1,6 +1,7 @@
 import { ACTIONS } from '../scene/actions.js';
 import { OLA_MODELS, OLA_S1_BLUEPRINT, OLA_SERVICE_FAULTS } from '../scene/olaModels.js';
 import { classifyFailure, computeVRTSS, getMasteredSteps, saveAttempt, updateMastery } from './assessment.js';
+import { FAMILIAR_KEY, hazardReminder, pullGuidance, roundCheckLabel, subtaskFor } from './guidance.js';
 
 const ACTION_BUTTONS = [
   { action: ACTIONS.SWITCH_OFF, label: '1. Switch Off', key: 'switch' },
@@ -31,6 +32,7 @@ export function createHud(
     onRequestHint,
     onCameraPreset,
     onToggleVoice,
+    onVoiceLanguage,
     onToggleBlueprint,
     onSelectVariant,
     onFocusPart,
@@ -52,6 +54,8 @@ export function createHud(
   let lastScore = null;
   let currentAimLabel = 'Free Look';
   let currentHandLabel = 'Empty';
+  let lastFailureType = null;
+  let pullGuidanceActive = false;
 
   root.innerHTML = `
     <div id="hazard-vignette" class="hazard-vignette"></div>
@@ -69,6 +73,11 @@ export function createHud(
           <button type="button" data-mode="test">Test</button>
         </div>
         <button type="button" id="voice-btn" class="ghost">Voice: ON</button>
+        <select id="voice-lang" aria-label="Voice language">
+          <option value="en">English</option>
+          <option value="hi">हिन्दी</option>
+          <option value="mr">मराठी</option>
+        </select>
         <button type="button" id="reset-btn" class="ghost">Reset</button>
         <div id="xr-mount"></div>
         <button type="button" id="menu-btn" class="ghost">Menu</button>
@@ -97,6 +106,7 @@ export function createHud(
       <button type="button" id="blueprint-btn" class="ghost">Blueprint</button>
       <button type="button" id="drop-btn" class="ghost">Drop Tools</button>
       <button type="button" id="specs-btn" class="ghost">Ola Models &amp; Faults</button>
+      <button type="button" id="familiar-btn" class="ghost">How to use</button>
     </aside>
 
     <aside id="ola-drawer" class="ola-drawer hidden" aria-label="Ola EV Blueprint and Fault Bay">
@@ -182,6 +192,7 @@ export function createHud(
         </div>
         <div class="status-stack">
           <p id="status-msg" class="message"></p>
+          <p id="hazard-reminder" class="hazard-reminder hidden"></p>
           <p id="hint-banner" class="hint hidden"></p>
         </div>
       </div>
@@ -194,6 +205,21 @@ export function createHud(
         <button type="button" id="declare-btn" class="declare-btn">Safe to work</button>
       </div>
     </section>
+
+    <div id="familiar-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="familiar-title">
+      <div class="modal-card">
+        <h2 id="familiar-title">How to use SafeState</h2>
+        <ol class="familiar-steps">
+          <li><strong>Look.</strong> Click the bay to look around. Use W A S D or the on-screen keys to walk.</li>
+          <li><strong>Select.</strong> Click a part on the scooter, or open Actions in Practice and press the matching button.</li>
+          <li><strong>Practice.</strong> Hints can appear. Need Hint asks for the next help. Look for a hidden hazard before you declare the bay safe.</li>
+          <li><strong>Test.</strong> No hints. This is the unaided check of the same isolation procedure.</li>
+        </ol>
+        <div class="modal-actions">
+          <button type="button" id="familiar-continue" class="primary">Continue</button>
+        </div>
+      </div>
+    </div>
 
     <div id="result-modal" class="modal hidden" role="dialog" aria-modal="true">
       <div class="modal-card">
@@ -246,12 +272,15 @@ export function createHud(
   const olaPaneModels = root.querySelector('#ola-pane-models');
   const olaPaneFaults = root.querySelector('#ola-pane-faults');
   const voiceBtn = root.querySelector('#voice-btn');
+  const voiceLang = root.querySelector('#voice-lang');
   const timerStat = root.querySelector('#timer-stat');
   const wrongStat = root.querySelector('#wrong-stat');
   const tooltip = root.querySelector('#hover-tooltip');
   const meterValue = root.querySelector('#meter-value');
   const statusMsg = root.querySelector('#status-msg');
+  const hazardReminderEl = root.querySelector('#hazard-reminder');
   const hintBanner = root.querySelector('#hint-banner');
+  const familiarModal = root.querySelector('#familiar-modal');
   const actionsDrawer = root.querySelector('#actions-drawer');
   const pickupBtn = root.querySelector('#pickup-btn');
   const hintPullBtn = root.querySelector('#hint-pull-btn');
@@ -417,10 +446,40 @@ export function createHud(
   drawerToggle.addEventListener('click', () => actionsDrawer.classList.toggle('hidden'));
   pickupBtn.addEventListener('click', () => onPickUp?.());
   hintPullBtn.addEventListener('click', () => onRequestHint());
+  function familiarSeen() {
+    try {
+      return localStorage.getItem(FAMILIAR_KEY) === '1';
+    } catch {
+      return false;
+    }
+  }
+  function showFamiliarization() {
+    familiarModal.classList.remove('hidden');
+  }
+  function hideFamiliarization() {
+    familiarModal.classList.add('hidden');
+    try {
+      localStorage.setItem(FAMILIAR_KEY, '1');
+    } catch {
+      // Ignore storage quota errors in restricted browsers
+    }
+  }
+  root.querySelector('#familiar-continue').addEventListener('click', hideFamiliarization);
+  root.querySelector('#familiar-btn').addEventListener('click', () => {
+    compactMenu.classList.add('hidden');
+    showFamiliarization();
+  });
+  if (!familiarSeen()) showFamiliarization();
   voiceBtn.addEventListener('click', () => {
     const next = onToggleVoice ? onToggleVoice() : false;
     voiceBtn.textContent = next ? 'Voice: ON' : 'Voice: OFF';
   });
+  if (voiceLang) {
+    voiceLang.value = onVoiceLanguage ? onVoiceLanguage() : 'en';
+    voiceLang.addEventListener('change', () => {
+      if (onVoiceLanguage) voiceLang.value = onVoiceLanguage(voiceLang.value);
+    });
+  }
   root.querySelector('#reset-btn').addEventListener('click', () => onStartRound(activeMode, activeTrap));
   root.querySelector('#retry-btn').addEventListener('click', () => onStartRound(activeMode, activeTrap));
   declareBtn.addEventListener('click', () => {
@@ -543,9 +602,11 @@ export function createHud(
       doingPill.textContent = `Round Complete: ${view.verdict}`;
       supportPill.textContent = `Assists: ${view.hintLevel}/3`;
     } else {
-      doingPill.textContent = (view.expectedAction && STEP_TEXT[view.expectedAction]) || 'Inspect Scooter Bay';
+      const stepText = (view.expectedAction && STEP_TEXT[view.expectedAction]) || 'Inspect Scooter Bay';
+      const subtask = subtaskFor(view.expectedAction);
+      doingPill.textContent = subtask ? `${subtask} · ${stepText}` : stepText;
       if (isStepMastered && view.hintLevel === 0) {
-        supportPill.textContent = 'Mastered Step';
+        supportPill.textContent = 'Mastered step · Need Hint available';
       } else {
         supportPill.textContent = `Assists: ${view.hintLevel}/3`;
       }
@@ -553,18 +614,30 @@ export function createHud(
     hintPullBtn.classList.toggle('hidden', view.mode !== 'practice' || view.done);
 
     if (view.wrongActions > 0 && prev && view.wrongActions > prev.wrongActions) {
-      const failureType = classifyFailure({
+      lastFailureType = classifyFailure({
         wrongActions: view.wrongActions,
         clickedKey: lastClickedKey,
         dwellKey: lastDwellKey,
-        hintTarget: view.hintTarget,
+        hintTarget: view.hintTarget || prev?.hintTarget,
       });
-      statusMsg.textContent = `[${failureType}] ${view.message}`;
+      statusMsg.textContent = `[${lastFailureType}] ${view.message}`;
     } else {
       statusMsg.textContent = view.message;
     }
+    if (prev && view.expectedAction !== prev.expectedAction) {
+      lastFailureType = null;
+      pullGuidanceActive = false;
+    }
 
-    if (view.hintLevel >= 3 && view.hintText) {
+    const reminder = hazardReminder(view);
+    hazardReminderEl.textContent = reminder;
+    hazardReminderEl.classList.toggle('hidden', !reminder);
+
+    if (view.mode === 'practice' && pullGuidanceActive && !view.done) {
+      const guide = pullGuidance({ failureType: lastFailureType, hintTarget: view.hintTarget });
+      hintBanner.textContent = view.hintText ? `${guide} ${view.hintText}` : guide;
+      hintBanner.classList.remove('hidden');
+    } else if (view.hintLevel >= 3 && view.hintText) {
       hintBanner.textContent = `Adaptive Hint: ${view.hintText}`;
       hintBanner.classList.remove('hidden');
     } else {
@@ -603,7 +676,7 @@ export function createHud(
         reasonList.appendChild(li);
       }
       const trapLabel = view.mode === 'test' ? 'Blind' : view.trap;
-      resultMeta.textContent = `Mode: ${view.mode} | Trap: ${trapLabel} | Time: ${view.elapsedSeconds}s | Mistakes: ${view.wrongActions}`;
+      resultMeta.textContent = `${roundCheckLabel(view.mode)} | Trap: ${trapLabel} | Time: ${view.elapsedSeconds}s | Mistakes: ${view.wrongActions} | Order ${Math.round(lastScore.orderAccuracy * 100)}% | Actions ${Math.round(lastScore.actionAccuracy * 100)}%`;
       renderInstructorTab(view, lastScore, historyCache);
     } else {
       recordedRoundKey = null;
@@ -694,11 +767,22 @@ export function createHud(
     pickupBtn.textContent = label ? `Put Down (${label})` : 'Pick Up';
   }
 
+  function noteHintPull() {
+    pullGuidanceActive = true;
+  }
+
+  function clearPullGuidance() {
+    pullGuidanceActive = false;
+    lastFailureType = null;
+  }
+
   return {
     render,
     renderInspection,
     setHoverInfo,
     noteClickedObject,
+    noteHintPull,
+    clearPullGuidance,
     setHeldTool,
     getXrMount: () => root.querySelector('#xr-mount'),
   };

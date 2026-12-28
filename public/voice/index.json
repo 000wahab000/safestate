@@ -1,1 +1,30 @@
-{}
+{
+  "clips": {
+    "hi": {
+      "Welcome to SafeState. Turn off the key switch, isolate all power sources, lock out, and verify zero voltage.": "hi/01-welcome.mp3",
+      "Test mode active. Isolate the scooter battery and watch for hidden hazards. No hints will be shown.": "hi/02-test.mp3",
+      "Key switch off.": "hi/03-switch.mp3",
+      "Charger disconnected. Re-verify zero voltage before declaring safe.": "hi/04-charger.mp3",
+      "Main battery plug disconnected.": "hi/05-battery.mp3",
+      "Lockout device fitted. Check the latch to confirm it is closed.": "hi/06-lock-fit.mp3",
+      "Lock verified closed. Now prove your meter on the 54 volt known source.": "hi/07-lock-check.mp3",
+      "Known source reads 54 volts. Meter proven live. Now test the work point.": "hi/08-known.mp3",
+      "Work point reads zero volts. Re-check the known source to prove your meter.": "hi/09-work-zero.mp3",
+      "Meter re-verified live. Press Safe to work to complete.": "hi/10-reverify.mp3",
+      "Warning! Work point still reads 54 volts. Power is still feeding the controller. Check for a connected charger.": "hi/11-warning.mp3"
+    },
+    "mr": {
+      "Welcome to SafeState. Turn off the key switch, isolate all power sources, lock out, and verify zero voltage.": "mr/01-welcome.mp3",
+      "Test mode active. Isolate the scooter battery and watch for hidden hazards. No hints will be shown.": "mr/02-test.mp3",
+      "Key switch off.": "mr/03-switch.mp3",
+      "Charger disconnected. Re-verify zero voltage before declaring safe.": "mr/04-charger.mp3",
+      "Main battery plug disconnected.": "mr/05-battery.mp3",
+      "Lockout device fitted. Check the latch to confirm it is closed.": "mr/06-lock-fit.mp3",
+      "Lock verified closed. Now prove your meter on the 54 volt known source.": "mr/07-lock-check.mp3",
+      "Known source reads 54 volts. Meter proven live. Now test the work point.": "mr/08-known.mp3",
+      "Work point reads zero volts. Re-check the known source to prove your meter.": "mr/09-work-zero.mp3",
+      "Meter re-verified live. Press Safe to work to complete.": "mr/10-reverify.mp3",
+      "Warning! Work point still reads 54 volts. Power is still feeding the controller. Check for a connected charger.": "mr/11-warning.mp3"
+    }
+  }
+}

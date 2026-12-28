@@ -1,7 +1,27 @@
-import { playSarvamClip, playSarvamLive, stopSarvamAudio } from './sarvamVoice.js';
+import {
+  getClipLanguage,
+  normalizeVoiceLanguage,
+  playSarvamClip,
+  playSarvamLive,
+  setClipLanguage,
+  stopSarvamAudio,
+} from './sarvamVoice.js';
+
+const VOICE_LANG_KEY = 'safestate_voice_lang_v1';
 
 let enabled = true;
 let lastSpokenKey = '';
+let language = readStoredLanguage();
+
+function readStoredLanguage() {
+  try {
+    return normalizeVoiceLanguage(localStorage.getItem(VOICE_LANG_KEY));
+  } catch {
+    return 'en';
+  }
+}
+
+setClipLanguage(language);
 
 function getSynth() {
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) return null;
@@ -33,6 +53,21 @@ export function isVoiceEnabled() {
   return enabled;
 }
 
+export function getVoiceLanguage() {
+  return language;
+}
+
+export function setVoiceLanguage(next) {
+  language = setClipLanguage(next);
+  lastSpokenKey = '';
+  try {
+    localStorage.setItem(VOICE_LANG_KEY, language);
+  } catch {
+    // Ignore storage quota errors in restricted browsers
+  }
+  return language;
+}
+
 export function setVoiceEnabled(next) {
   enabled = Boolean(next);
   const synth = getSynth();
@@ -50,14 +85,16 @@ export async function speak(text, { interrupt = true, rate = 1.04 } = {}) {
     getSynth()?.cancel();
   }
   try {
-    if (await playSarvamClip(text)) return;
+    if (await playSarvamClip(text, getClipLanguage())) return;
   } catch {
     // Fall through to live Sarvam or browser speech.
   }
-  try {
-    if (await playSarvamLive(text)) return;
-  } catch {
-    // Fall through to browser speech.
+  if (getClipLanguage() === 'en') {
+    try {
+      if (await playSarvamLive(text)) return;
+    } catch {
+      // Fall through to browser speech.
+    }
   }
   speakBrowser(text, { interrupt, rate });
 }

@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { ACTIONS } from '../src/scene/actions.js';
 import { startRound, doAction } from '../src/scene/fakeLogic.js';
 import { buildVoiceLine, setVoiceEnabled, isVoiceEnabled } from '../src/scene/voice.js';
-import { clipFileName } from '../src/scene/sarvamVoice.js';
+import { clipFileName, clipForLine } from '../src/scene/sarvamVoice.js';
 
 describe('Voice coach cues', () => {
   it('generates round start, live-trap warning, and verdict lines', () => {
@@ -38,5 +38,18 @@ describe('Voice coach cues', () => {
   it('maps a coach line to a stable Sarvam clip filename', () => {
     expect(clipFileName('Key switch off.')).toBe('key-switch-off.mp3');
     expect(clipFileName('')).toBe('line.mp3');
+  });
+
+  it('plays Hindi and Marathi packs by the English coach line', () => {
+    const index = {
+      clips: {
+        hi: { 'Key switch off.': 'hi/03-switch.mp3' },
+        mr: { 'Key switch off.': 'mr/03-switch.mp3' },
+      },
+    };
+    expect(clipForLine(index, 'hi', 'Key switch off.')).toBe('hi/03-switch.mp3');
+    expect(clipForLine(index, 'mr', 'Key switch off.')).toBe('mr/03-switch.mp3');
+    expect(clipForLine(index, 'mr', 'Hint: Turn the key switch OFF first.')).toBeNull();
+    expect(clipForLine(index, 'en', 'Key switch off.')).toBe('key-switch-off.mp3');
   });
 });
