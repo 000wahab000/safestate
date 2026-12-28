@@ -24,6 +24,7 @@ export function createHud(
     onSelectVariant,
     onFocusPart,
     onDropTools,
+    onPickUp,
   }
 ) {
   let activeMode = 'practice';
@@ -117,6 +118,7 @@ export function createHud(
 
       <div class="dock-right">
         <div id="actions-drawer" class="actions-drawer hidden"></div>
+        <button type="button" id="pickup-btn" class="ghost">Pick Up</button>
         <button type="button" id="hint-pull-btn" class="ghost">Need Hint</button>
         <button type="button" id="drawer-toggle" class="ghost practice-only">Actions</button>
         <button type="button" id="declare-btn" class="declare-btn">Safe to work</button>
@@ -178,6 +180,7 @@ export function createHud(
   const statusMsg = root.querySelector('#status-msg');
   const hintBanner = root.querySelector('#hint-banner');
   const actionsDrawer = root.querySelector('#actions-drawer');
+  const pickupBtn = root.querySelector('#pickup-btn');
   const hintPullBtn = root.querySelector('#hint-pull-btn');
   const drawerToggle = root.querySelector('#drawer-toggle');
   const declareBtn = root.querySelector('#declare-btn');
@@ -228,7 +231,10 @@ export function createHud(
     activeTrap = trapSelect.value;
     onStartRound(activeMode, activeTrap);
   });
-  menuBtn.addEventListener('click', () => compactMenu.classList.toggle('hidden'));
+  menuBtn.addEventListener('click', () => {
+    olaDrawer.classList.add('hidden');
+    compactMenu.classList.toggle('hidden');
+  });
   document.addEventListener('pointerdown', (e) => {
     if (root.contains(e.target) && document.pointerLockElement) document.exitPointerLock();
   });
@@ -293,7 +299,10 @@ export function createHud(
     onToggleBlueprint?.(blueprintActive);
   });
   root.querySelector('#drop-btn').addEventListener('click', () => onDropTools?.());
-  specsBtn.addEventListener('click', () => olaDrawer.classList.toggle('hidden'));
+  specsBtn.addEventListener('click', () => {
+    compactMenu.classList.add('hidden');
+    olaDrawer.classList.toggle('hidden');
+  });
   root.querySelector('#ola-close').addEventListener('click', () => olaDrawer.classList.add('hidden'));
   olaTabs.forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -305,6 +314,7 @@ export function createHud(
   });
 
   drawerToggle.addEventListener('click', () => actionsDrawer.classList.toggle('hidden'));
+  pickupBtn.addEventListener('click', () => onPickUp?.());
   hintPullBtn.addEventListener('click', () => onRequestHint());
   voiceBtn.addEventListener('click', () => {
     const next = onToggleVoice ? onToggleVoice() : false;
@@ -488,10 +498,16 @@ export function createHud(
     }
   }
 
+  function setHeldTool(label) {
+    pickupBtn.classList.toggle('active-toggle', Boolean(label));
+    pickupBtn.textContent = label ? `Put Down (${label})` : 'Pick Up';
+  }
+
   return {
     render,
     setHoverInfo,
     noteClickedObject,
+    setHeldTool,
     getXrMount: () => root.querySelector('#xr-mount'),
   };
 }

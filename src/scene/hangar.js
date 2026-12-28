@@ -129,7 +129,7 @@ export function buildHangarAndLift({
   shutter.position.set(-1.1, 1.55, -2.91);
 
   const wallSign = new THREE.Group();
-  wallSign.position.set(2.15, 1.88, -2.91);
+  wallSign.position.set(2.15, 2.08, -2.91);
   const signPlate = new THREE.Mesh(
     new THREE.PlaneGeometry(2.1, 0.52),
     new THREE.MeshStandardMaterial({ color: '#0f172a', roughness: 0.5 })
@@ -192,10 +192,10 @@ export function buildHangarAndLift({
 
   // Back wall tool pegboard & safety stripes
   const pegboard = new THREE.Mesh(
-    new THREE.BoxGeometry(2.2, 1.1, 0.05),
+    new THREE.BoxGeometry(2.2, 0.92, 0.05),
     new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.75 })
   );
-  pegboard.position.set(2.2, 1.25, -2.9);
+  pegboard.position.set(2.2, 1.15, -2.9);
   roomGroup.add(backWall, shutter, wallSign, pegboard);
 
   // 3. Hydraulic Two-Wheeler Scissor Lift (centered at x=-0.12, z=-0.22, deck top at y=0.52)
