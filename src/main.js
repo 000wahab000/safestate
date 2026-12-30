@@ -57,6 +57,17 @@ function handleRequestHint() {
   }
 }
 
+async function handleGoHome() {
+  if (workbench?.exitXrSession) {
+    await workbench.exitXrSession();
+  }
+  window.location.assign('./index.html');
+}
+
+function hasUnsavedProgress() {
+  return Boolean(lastSyncedView && !lastSyncedView.done && roundHasActions);
+}
+
 async function boot() {
   hud = createHud(hudRoot, {
     onAction: handleAction,

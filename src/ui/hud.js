@@ -67,6 +67,7 @@ export function createHud(
 
     <header class="topbar">
       <div class="brand">
+        <button type="button" id="home-btn" class="ghost home-link" aria-label="Back to Home" title="Back to Home">← <span class="home-label">Home</span></button>
         <strong>SafeState</strong>
         <span class="badge">IND-03 XR</span>
       </div>
@@ -228,9 +229,25 @@ export function createHud(
         </div>
       </div>
     </div>
+
+    <div id="leave-modal" class="modal leave-modal hidden" role="dialog" aria-modal="true" aria-labelledby="leave-title">
+      <div class="modal-card leave-card">
+        <h2 id="leave-title">Leave current session?</h2>
+        <p class="leave-desc">Unsaved progress will be lost.</p>
+        <div class="modal-actions">
+          <button type="button" id="leave-stay" class="ghost">Stay</button>
+          <button type="button" id="leave-confirm" class="primary">Go Home</button>
+        </div>
+      </div>
+    </div>
   `;
 
   const hazardVignette = root.querySelector('#hazard-vignette');
+  const homeBtn = root.querySelector('#home-btn');
+  const leaveModal = root.querySelector('#leave-modal');
+  const leaveStayBtn = root.querySelector('#leave-stay');
+  const leaveConfirmBtn = root.querySelector('#leave-confirm');
+  const themeToggleBtn = root.querySelector('#theme-toggle-btn');
   const modeBtns = root.querySelectorAll('[data-mode]');
   const povBtns = root.querySelectorAll('[data-pov]');
   const trapSelect = root.querySelector('#trap-select');
