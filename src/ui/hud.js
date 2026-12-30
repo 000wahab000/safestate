@@ -27,6 +27,8 @@ export function createHud(
     onFocusPart,
     onDropTools,
     onPickUp,
+    onGoHome,
+    hasUnsavedProgress,
   }
 ) {
   let activeMode = 'practice';
@@ -39,6 +41,14 @@ export function createHud(
   let recordedRoundKey = null;
   let historyCache = [];
   let lastScore = null;
+  let activeTheme = 'dark';
+  try {
+    const savedTheme = localStorage.getItem('safestate-theme');
+    if (savedTheme === 'light' || savedTheme === 'dark') activeTheme = savedTheme;
+  } catch {
+    // Ignore storage access errors in restricted browsers.
+  }
+  document.documentElement.setAttribute('data-theme', activeTheme);
 
   root.innerHTML = `
     <div id="hazard-vignette" class="hazard-vignette"></div>
@@ -47,6 +57,7 @@ export function createHud(
 
     <header class="topbar">
       <div class="brand">
+        <button type="button" id="home-btn" class="ghost home-link" aria-label="Back to Home" title="Back to Home">← <span class="home-label">Home</span></button>
         <strong>SafeState</strong>
         <span class="badge">IND-03 XR</span>
       </div>
@@ -81,6 +92,7 @@ export function createHud(
       <button type="button" id="blueprint-btn" class="ghost">Blueprint</button>
       <button type="button" id="drop-btn" class="ghost">Drop Tools</button>
       <button type="button" id="specs-btn" class="ghost">Ola Models &amp; Faults</button>
+      <button type="button" id="theme-toggle-btn" class="ghost" aria-label="Toggle light or dark theme">Theme: ${activeTheme === 'dark' ? 'Dark' : 'Light'}</button>
     </aside>
 
     <aside id="ola-drawer" class="ola-drawer hidden" aria-label="Ola EV Blueprint and Fault Bay">
@@ -160,9 +172,25 @@ export function createHud(
         </div>
       </div>
     </div>
+
+    <div id="leave-modal" class="modal leave-modal hidden" role="dialog" aria-modal="true" aria-labelledby="leave-title">
+      <div class="modal-card leave-card">
+        <h2 id="leave-title">Leave current session?</h2>
+        <p class="leave-desc">Unsaved progress will be lost.</p>
+        <div class="modal-actions">
+          <button type="button" id="leave-stay" class="ghost">Stay</button>
+          <button type="button" id="leave-confirm" class="primary">Go Home</button>
+        </div>
+      </div>
+    </div>
   `;
 
   const hazardVignette = root.querySelector('#hazard-vignette');
+  const homeBtn = root.querySelector('#home-btn');
+  const leaveModal = root.querySelector('#leave-modal');
+  const leaveStayBtn = root.querySelector('#leave-stay');
+  const leaveConfirmBtn = root.querySelector('#leave-confirm');
+  const themeToggleBtn = root.querySelector('#theme-toggle-btn');
   const modeBtns = root.querySelectorAll('[data-mode]');
   const povBtns = root.querySelectorAll('[data-pov]');
   const trapSelect = root.querySelector('#trap-select');
@@ -331,6 +359,45 @@ export function createHud(
   });
   root.querySelector('#reset-btn').addEventListener('click', () => onStartRound(activeMode, activeTrap));
   root.querySelector('#retry-btn').addEventListener('click', () => onStartRound(activeMode, activeTrap));
+
+  function setTheme(theme) {
+    activeTheme = theme === 'light' ? 'light' : 'dark';
+    document.documentElement.setAttribute('data-theme', activeTheme);
+    themeToggleBtn.textContent = `Theme: ${activeTheme === 'dark' ? 'Dark' : 'Light'}`;
+    try {
+      localStorage.setItem('safestate-theme', activeTheme);
+    } catch {
+      // Ignore storage access errors.
+    }
+  }
+  themeToggleBtn.addEventListener('click', () => {
+    setTheme(activeTheme === 'dark' ? 'light' : 'dark');
+  });
+
+  function closeLeaveModal() {
+    leaveModal.classList.add('hidden');
+  }
+  homeBtn.addEventListener('click', () => {
+    if (document.pointerLockElement) document.exitPointerLock();
+    if (hasUnsavedProgress?.()) {
+      compactMenu.classList.add('hidden');
+      olaDrawer.classList.add('hidden');
+      leaveModal.classList.remove('hidden');
+      leaveStayBtn.focus();
+      return;
+    }
+    onGoHome?.();
+  });
+  leaveStayBtn.addEventListener('click', closeLeaveModal);
+  leaveConfirmBtn.addEventListener('click', () => {
+    closeLeaveModal();
+    onGoHome?.();
+  });
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !leaveModal.classList.contains('hidden')) {
+      closeLeaveModal();
+    }
+  });
   declareBtn.addEventListener('click', () => {
     lastClickedKey = 'DECLARE_SAFE';
     onAction(ACTIONS.DECLARE_SAFE);

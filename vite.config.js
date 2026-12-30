@@ -1,3 +1,4 @@
+import { resolve } from 'node:path';
 import { defineConfig } from 'vite';
 
 function sarvamTtsProxy() {
@@ -60,4 +61,12 @@ function sarvamTtsProxy() {
 export default defineConfig({
   base: '/safestate/',
   plugins: [sarvamTtsProxy()],
+  build: {
+    rollupOptions: {
+      input: {
+        main: resolve(__dirname, 'index.html'),
+        simulator: resolve(__dirname, 'simulator.html'),
+      },
+    },
+  },
 });

@@ -12,6 +12,7 @@ const hudRoot = document.getElementById('hud');
 let workbench;
 let hud;
 let lastSyncedView = null;
+let roundHasActions = false;
 
 function sync(view, { speak = true } = {}) {
   const prev = lastSyncedView;
@@ -22,11 +23,13 @@ function sync(view, { speak = true } = {}) {
 }
 
 function handleAction(action, objectKey = null) {
+  roundHasActions = true;
   if (objectKey) hud.noteClickedObject(objectKey);
   sync(doAction(action));
 }
 
 function handleStartRound(mode, trap) {
+  roundHasActions = false;
   sync(startRound(mode, trap));
 }
 
@@ -34,6 +37,17 @@ function handleRequestHint() {
   if (typeof requestHint === 'function') {
     sync(requestHint());
   }
+}
+
+async function handleGoHome() {
+  if (workbench?.exitXrSession) {
+    await workbench.exitXrSession();
+  }
+  window.location.assign('./index.html');
+}
+
+function hasUnsavedProgress() {
+  return Boolean(lastSyncedView && !lastSyncedView.done && roundHasActions);
 }
 
 async function boot() {
@@ -48,6 +62,8 @@ async function boot() {
     onFocusPart: (key) => workbench.focusComponent(key),
     onDropTools: () => workbench.dropTools(),
     onPickUp: () => workbench.pickUpOrDrop(),
+    onGoHome: handleGoHome,
+    hasUnsavedProgress,
   });
 
   workbench = await createWorkbench(canvas, hud.getXrMount(), {

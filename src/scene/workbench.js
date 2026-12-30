@@ -1377,6 +1377,16 @@ export async function createWorkbench(
     },
     triggerHazardFlash,
     getControllers: () => xrControllers,
+    async exitXrSession() {
+      const session = renderer.xr.getSession?.();
+      if (session) {
+        try {
+          await session.end();
+        } catch {
+          // Ignore errors if the XR session is already ending.
+        }
+      }
+    },
     dispose() {
       window.removeEventListener('resize', updateViewportSize);
       document.removeEventListener('visibilitychange', onVisibilityChange);

@@ -653,3 +653,126 @@ select,
   color: #86efac;
   margin-top: 2px;
 }
+
+.home-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.leave-modal {
+  z-index: 40;
+}
+
+.leave-card {
+  width: min(380px, 100%);
+  gap: 10px;
+}
+
+.leave-card h2 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+.leave-desc {
+  margin: 0;
+  font-size: 0.9rem;
+  color: #cbd5e1;
+}
+
+/* Shared light theme synced via localStorage key: safestate-theme */
+html[data-theme='light'] {
+  color-scheme: light;
+}
+
+html[data-theme='light'] .topbar,
+html[data-theme='light'] .dock {
+  background: rgba(255, 255, 255, 0.88);
+  border-color: rgba(15, 23, 42, 0.16);
+  color: #0f172a;
+}
+
+html[data-theme='light'] .compact-menu,
+html[data-theme='light'] .ola-drawer,
+html[data-theme='light'] .modal-card,
+html[data-theme='light'] .actions-drawer {
+  background: rgba(255, 255, 255, 0.96);
+  border-color: rgba(15, 23, 42, 0.2);
+  color: #0f172a;
+}
+
+html[data-theme='light'] .brand strong,
+html[data-theme='light'] .message,
+html[data-theme='light'] .leave-desc,
+html[data-theme='light'] .ola-spec {
+  color: #0f172a;
+}
+
+html[data-theme='light'] select,
+html[data-theme='light'] .ghost,
+html[data-theme='light'] .action-btn,
+html[data-theme='light'] .stat {
+  background: #f1f5f9;
+  border-color: rgba(15, 23, 42, 0.2);
+  color: #0f172a;
+}
+
+html[data-theme='light'] .segmented {
+  border-color: rgba(15, 23, 42, 0.22);
+}
+
+html[data-theme='light'] .segmented button {
+  color: #334155;
+}
+
+html[data-theme='light'] .segmented button.active {
+  background: #0f172a;
+  color: #fff;
+}
+
+html[data-theme='light'] .badge {
+  background: rgba(15, 23, 42, 0.08);
+  border-color: rgba(15, 23, 42, 0.25);
+  color: #0f172a;
+}
+
+@media (max-width: 640px) {
+  .topbar {
+    top: 8px;
+    left: 8px;
+    right: 8px;
+    padding: 6px 8px;
+    gap: 6px;
+  }
+
+  .brand {
+    gap: 6px;
+  }
+
+  .brand .badge {
+    display: none;
+  }
+
+  .home-link {
+    padding: 5px 8px;
+  }
+
+  .controls {
+    gap: 4px;
+  }
+
+  .segmented button,
+  select,
+  .ghost {
+    padding: 5px 8px;
+    font-size: 0.76rem;
+  }
+
+  .compact-menu {
+    top: 58px;
+    right: 8px;
+    width: calc(100vw - 16px);
+  }
+}
