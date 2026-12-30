@@ -11,6 +11,8 @@ import { playClick, playLockClack, playMeterBeep, playSparkZap } from './audio.j
 import { makeBrushedMetalMap, makeEsdMatTexture } from './materials.js';
 import { buildHangarAndLift } from './hangar.js';
 import { buildOlaScooter, loadHeroScooter } from './olaScooter.js';
+import { buildServicePanels } from './servicePanels.js';
+import { createScooterInspection, getInspectionArea } from './scooterInspection.js';
 import { createPhysicsWorld } from './physics.js';
 import { createMechanicHands } from './hands.js';
 import {
@@ -37,16 +39,75 @@ const CAMERA_PRESETS = {
 };
 
 const OBJECT_DISPLAY = {
-  switch: { title: 'Scooter Key Switch', hint: 'Click to turn scooter ignition OFF' },
-  charger_connector: { title: 'AC Charger Plug', hint: 'Click to unplug charger from scooter' },
-  battery_connector: { title: 'Main Battery Plug (54V)', hint: 'Click to disconnect 54V pack' },
+  switch: { title: 'Scooter Key Switch', hint: 'Click to turn handlebar power OFF' },
+  charger_connector: { title: 'Tail AC Charger Port', hint: 'Click to unplug charger from rear port' },
+  battery_connector: { title: 'Spine 54V HV Plug', hint: 'Click to disconnect banana battery pack' },
   lock: { title: 'LOTO Lockout Device', hint: 'Click to fit / verify lockout' },
   known_source: { title: 'Known 54V Proving Unit', hint: 'Click to prove multimeter (Live)' },
-  work_point: { title: 'MCU Busbars (Work Point)', hint: 'Click to probe for 0 V (Dead)' },
+  work_point: { title: 'MCU Phase & Busbars', hint: 'Click to probe for 0 V (Dead)' },
   meter: { title: 'Digital Multimeter & Probes', hint: 'Click / press E to pick up test probes' },
   wrench: { title: 'Insulated Torque Wrench', hint: 'Pick Up (E) or Drop onto bay' },
   driver: { title: 'HV Insulated Screwdriver', hint: 'Pick Up (E) or Drop onto bay' },
 };
+
+const ARROW_GUIDES = {
+  SWITCH_OFF: ['STEP 1: KEY OFF', 'Click switch to cut ignition'],
+  UNPLUG_CHARGER: ['TRAP: CHARGER', 'Unplug rear AC charge feed'],
+  UNPLUG_BATTERY: ['STEP 2: ISOLATE', 'Pull 54V banana pack plug'],
+  FIT_LOCK: ['STEP 3A: LOCKOUT', 'Fit LOTO lock on 54V plug'],
+  CHECK_LOCK: ['STEP 3B: VERIFY', 'Tug lock latch to close'],
+  CHECK_KNOWN_SOURCE: ['STEP 4: PROVE', 'Probe 54V proving unit'],
+  TEST_WORK_POINT: ['STEP 5: TEST DEAD', 'Probe MCU busbar for 0.0 V'],
+  DECLARE_SAFE: ['FINAL STEP', 'Click Safe to work below'],
+};
+
+function drawArrowGuideCanvas(canvas, title, subtitle) {
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.94)';
+  ctx.beginPath();
+  ctx.roundRect(8, 8, canvas.width - 16, canvas.height - 16, 22);
+  ctx.fill();
+  ctx.strokeStyle = '#facc15';
+  ctx.lineWidth = 6;
+  ctx.stroke();
+
+  ctx.fillStyle = '#fde047';
+  ctx.font = 'bold 34px system-ui, -apple-system, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(title, canvas.width / 2, 56);
+
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = '600 28px system-ui, -apple-system, sans-serif';
+  ctx.fillText(subtitle, canvas.width / 2, 108);
+}
+
+function makeArrowGuide(anisotropy) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 144;
+  drawArrowGuideCanvas(canvas, 'GUIDE', 'Follow yellow arrow');
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = anisotropy;
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, depthTest: false }));
+  sprite.scale.set(0.38, 0.108, 1);
+  sprite.renderOrder = 18;
+
+  let lastKey = '';
+  return {
+    sprite,
+    setGuide(title, subtitle) {
+      const key = `${title}|${subtitle}`;
+      if (key === lastKey) return;
+      lastKey = key;
+      drawArrowGuideCanvas(canvas, title, subtitle);
+      texture.needsUpdate = true;
+    },
+  };
+}
 
 function drawLabelCanvas(canvas, text, done = false) {
   const ctx = canvas.getContext('2d');
@@ -176,6 +237,17 @@ function makeSpatialBoard(anisotropy) {
   return { mesh, ctx, texture };
 }
 
+function drawBoardButton(ctx, label, x, y, w, h, color) {
+  ctx.fillStyle = color;
+  ctx.fillRect(x, y, w, h);
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = 'bold 26px system-ui, sans-serif';
+  const previous = ctx.textAlign;
+  ctx.textAlign = 'center';
+  ctx.fillText(label, x + w / 2, y + h / 2 + 9, w - 16);
+  ctx.textAlign = previous;
+}
+
 function drawSpatialBoard(board, view) {
   const { ctx, texture } = board;
   ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
@@ -276,7 +348,7 @@ function makeTube(points, radius, color) {
 export async function createWorkbench(
   canvas,
   xrMount,
-  { onAction, onHover, onRequestHint, onStartRound, onHeldChange }
+  { onAction, onHover, onRequestHint, onStartRound, onHeldChange, onInspectionChange }
 ) {
   const renderer = new THREE.WebGLRenderer({
     canvas,
@@ -432,13 +504,13 @@ export async function createWorkbench(
   battery.add(floorTray, packMesh, decal, batLabel.sprite);
   worldGroup.add(battery);
 
-  // 2. Ignition Key Switch mounted on upper inner apron below steering neck
+  // 2. Ignition / Power Switch flush on upper inner apron below handlebar cowl (Ola teardown match)
   const switchGroup = new THREE.Group();
   const switchBase = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.044, 0.028, 20), alloyMat);
   switchBase.rotation.z = -Math.PI / 2;
-  switchBase.position.set(-0.52, 1.24, -0.10);
+  switchBase.position.set(-0.56, 1.34, -0.10);
   const switchRotor = new THREE.Group();
-  switchRotor.position.set(-0.50, 1.24, -0.10);
+  switchRotor.position.set(-0.54, 1.34, -0.10);
   const keyBlade = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.016, 0.01), alloyMat);
   keyBlade.position.x = 0.025;
   const keyFob = new THREE.Mesh(
@@ -452,32 +524,32 @@ export async function createWorkbench(
     'switch',
     switchGroup,
     'Key Switch',
-    new THREE.Vector3(-0.56, 1.38, 0.02),
-    new THREE.Vector3(-0.50, 1.24, -0.10),
+    new THREE.Vector3(-0.60, 1.48, 0.02),
+    new THREE.Vector3(-0.54, 1.34, -0.10),
     [switchBase, keyBlade, keyFob]
   );
 
-  // 3. Main Battery Connector flush on right (+Z) edge of floorboard battery bay
+  // 3. Main Battery Connector at rear-right exit of floorboard banana pack tunnel
   const batConnGroup = new THREE.Group();
   const batSocket = new THREE.Mesh(new RoundedBoxGeometry(0.075, 0.065, 0.06, 2, 0.008), darkTrimMat);
-  batSocket.position.set(-0.12, deckY + 0.305, baseZ + 0.11);
+  batSocket.position.set(-0.04, deckY + 0.305, baseZ + 0.11);
   const batPlug = new THREE.Mesh(
     new RoundedBoxGeometry(0.088, 0.065, 0.095, 2, 0.01),
     new THREE.MeshStandardMaterial({ color: '#ea580c', roughness: 0.35 })
   );
-  batPlug.position.set(-0.12, deckY + 0.305, baseZ + 0.16);
+  batPlug.position.set(-0.04, deckY + 0.305, baseZ + 0.16);
   batPlug.castShadow = true;
   batConnGroup.add(batSocket, batPlug);
   registerPart(
     'battery_connector',
     batConnGroup,
     'Battery Plug',
-    new THREE.Vector3(-0.12, deckY + 0.48, baseZ + 0.22),
-    new THREE.Vector3(-0.12, deckY + 0.305, baseZ + 0.16),
+    new THREE.Vector3(-0.04, deckY + 0.48, baseZ + 0.22),
+    new THREE.Vector3(-0.04, deckY + 0.305, baseZ + 0.16),
     [batPlug, batSocket]
   );
 
-  // 4. Charger Brick solid on lift + Blue Plug in rear right-side charge port recess
+  // 4. Charger Brick solid on lift + Blue Plug in rear tail charging socket
   const chargerGroup = new THREE.Group();
   const chargerBrick = new THREE.Mesh(
     new RoundedBoxGeometry(0.24, 0.1, 0.16, 3, 0.012),
@@ -494,12 +566,12 @@ export async function createWorkbench(
     new RoundedBoxGeometry(0.08, 0.06, 0.085, 2, 0.01),
     new THREE.MeshStandardMaterial({ color: '#38bdf8', roughness: 0.35 })
   );
-  chargerPlug.position.set(0.44, deckY + 0.40, baseZ + 0.21);
+  chargerPlug.position.set(0.54, deckY + 0.52, baseZ + 0.18);
   const chargerCord = makeTube(
     [
       new THREE.Vector3(0.84, deckY + 0.07, baseZ + 0.26),
-      new THREE.Vector3(0.70, deckY + 0.20, baseZ + 0.29),
-      new THREE.Vector3(0.50, deckY + 0.36, baseZ + 0.25),
+      new THREE.Vector3(0.74, deckY + 0.26, baseZ + 0.28),
+      new THREE.Vector3(0.60, deckY + 0.47, baseZ + 0.22),
     ],
     0.011,
     '#0284c7'
@@ -509,8 +581,8 @@ export async function createWorkbench(
     'charger_connector',
     chargerGroup,
     'Charger Feed',
-    new THREE.Vector3(0.48, deckY + 0.56, baseZ + 0.28),
-    new THREE.Vector3(0.44, deckY + 0.40, baseZ + 0.21),
+    new THREE.Vector3(0.56, deckY + 0.68, baseZ + 0.26),
+    new THREE.Vector3(0.54, deckY + 0.52, baseZ + 0.18),
     [chargerBrick, chargerPlug, chargerCord]
   );
 
@@ -618,10 +690,10 @@ export async function createWorkbench(
     [knownBox]
   );
 
-  // 8. Controller / MCU Work Point on open right-side service hatch (visible & aligned to GLB chassis)
+  // 8. Controller / MCU Work Point on right rear subframe above swingarm (Ola teardown match)
   const workGroup = new THREE.Group();
   const workBase = new THREE.Mesh(new RoundedBoxGeometry(0.18, 0.11, 0.055, 3, 0.01), darkTrimMat);
-  workBase.position.set(0.22, deckY + 0.41, baseZ + 0.21);
+  workBase.position.set(0.26, deckY + 0.40, baseZ + 0.22);
   workBase.castShadow = true;
   const termMat = new THREE.MeshStandardMaterial({
     color: '#d97706',
@@ -631,27 +703,51 @@ export async function createWorkbench(
   });
   const termPos = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.042, 16), termMat);
   termPos.rotation.x = Math.PI / 2;
-  termPos.position.set(0.18, deckY + 0.41, baseZ + 0.255);
+  termPos.position.set(0.22, deckY + 0.40, baseZ + 0.265);
   const termNeg = termPos.clone();
-  termNeg.position.set(0.26, deckY + 0.41, baseZ + 0.255);
+  termNeg.position.set(0.30, deckY + 0.40, baseZ + 0.265);
   const hvBusCable = makeTube(
     [
-      new THREE.Vector3(-0.12, deckY + 0.305, baseZ + 0.13),
-      new THREE.Vector3(0.05, deckY + 0.32, baseZ + 0.18),
-      new THREE.Vector3(0.18, deckY + 0.39, baseZ + 0.21),
+      new THREE.Vector3(-0.04, deckY + 0.305, baseZ + 0.13),
+      new THREE.Vector3(0.10, deckY + 0.34, baseZ + 0.19),
+      new THREE.Vector3(0.22, deckY + 0.38, baseZ + 0.22),
     ],
     0.012,
     '#f97316'
   );
+  // Three color-coded motor phase leads (Blue / Yellow / Green) down toward rear wheel motor
+  const phaseColors = ['#2563eb', '#eab308', '#16a34a'];
+  phaseColors.forEach((col, i) => {
+    const zOff = baseZ + 0.18 + i * 0.018;
+    const phaseLead = makeTube(
+      [
+        new THREE.Vector3(0.31, deckY + 0.36, zOff),
+        new THREE.Vector3(0.42, deckY + 0.26, zOff - 0.04),
+        new THREE.Vector3(0.49, deckY + 0.21, baseZ + 0.06),
+      ],
+      0.0075,
+      col
+    );
+    workGroup.add(phaseLead);
+  });
   workGroup.add(workBase, termPos, termNeg, hvBusCable);
   registerPart(
     'work_point',
     workGroup,
     'Work Point',
-    new THREE.Vector3(0.22, deckY + 0.56, baseZ + 0.32),
-    new THREE.Vector3(0.22, deckY + 0.41, baseZ + 0.24),
+    new THREE.Vector3(0.26, deckY + 0.56, baseZ + 0.32),
+    new THREE.Vector3(0.26, deckY + 0.40, baseZ + 0.25),
     [workBase, termPos, termNeg]
   );
+
+  const servicePanels = buildServicePanels({
+    worldGroup,
+    interactiveMeshes,
+    deckY,
+    baseZ,
+    alloyMat,
+    darkTrimMat,
+  });
 
   // Verstraete-compliant non-tinting scaffolds
   const hintRing = new THREE.Mesh(
@@ -675,18 +771,22 @@ export async function createWorkbench(
   hintSpot.visible = false;
   worldGroup.add(hintSpot, hintSpot.target);
 
+  // Tip rests at y=0 inside hintArrow so the arrow points right onto/attaches to the target part
   const hintArrow = new THREE.Group();
   const arrowHead = new THREE.Mesh(
     new THREE.ConeGeometry(0.032, 0.07, 16),
     new THREE.MeshStandardMaterial({ color: '#facc15', emissive: '#ca8a04', emissiveIntensity: 0.7 })
   );
   arrowHead.rotation.x = Math.PI;
+  arrowHead.position.y = 0.035;
   const arrowShaft = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.01, 0.01, 0.07, 12),
+    new THREE.CylinderGeometry(0.011, 0.011, 0.09, 12),
     new THREE.MeshStandardMaterial({ color: '#facc15', emissive: '#ca8a04', emissiveIntensity: 0.7 })
   );
-  arrowShaft.position.y = 0.095;
-  hintArrow.add(arrowHead, arrowShaft);
+  arrowShaft.position.y = 0.115;
+  const arrowGuide = makeArrowGuide(maxAnisotropy);
+  arrowGuide.sprite.position.set(0, 0.225, 0);
+  hintArrow.add(arrowHead, arrowShaft, arrowGuide.sprite);
   hintArrow.visible = false;
   worldGroup.add(hintArrow);
 
@@ -745,6 +845,33 @@ export async function createWorkbench(
   const xrResetHit = makeBoardHit('xr_reset', 0.09, -0.29, 0.27, 0.08);
   spatialBoard.mesh.add(xrDeclareHit, xrHintHit, xrPracticeHit, xrTestHit, xrResetHit);
   interactiveMeshes.push(xrDeclareHit, xrHintHit, xrPracticeHit, xrTestHit, xrResetHit);
+
+  const xrInspectionButtons = [
+    { key: 'xr_teardown', label: 'TEARDOWN', x: 40, y: 350, w: 220, h: 58 },
+    { key: 'xr_gen3', label: 'GEN 3', x: 275, y: 350, w: 220, h: 58 },
+    { key: 'xr_reassemble', label: 'REASSEMBLE', x: 510, y: 350, w: 220, h: 58 },
+    { key: 'xr_exit', label: 'EXIT', x: 745, y: 350, w: 239, h: 58 },
+    { key: 'xr_previous', label: 'PREVIOUS', x: 40, y: 425, w: 220, h: 58 },
+    { key: 'xr_next', label: 'NEXT', x: 275, y: 425, w: 220, h: 58 },
+    { key: 'xr_open_teardown', label: 'TEARDOWN', x: 720, y: 110, w: 264, h: 58 },
+    { key: 'xr_open_gen3', label: 'GEN 3 VIEW', x: 720, y: 180, w: 264, h: 58 },
+  ];
+  for (const b of xrInspectionButtons) {
+    b.hit = makeBoardHit(
+      b.key,
+      ((b.x + b.w / 2) / 1024 - 0.5) * 1.35,
+      (0.5 - (b.y + b.h / 2) / 640) * 0.72,
+      (b.w / 1024) * 1.35,
+      (b.h / 640) * 0.72
+    );
+    b.hit.visible = false;
+    spatialBoard.mesh.add(b.hit);
+    interactiveMeshes.push(b.hit);
+  }
+  const xrBoardHits = [
+    xrDeclareHit, xrHintHit, xrPracticeHit, xrTestHit, xrResetHit,
+    ...xrInspectionButtons.map((b) => b.hit),
+  ];
 
   if (xrMount) {
     const arBtn = ARButton.createButton(renderer, { optionalFeatures: ['local-floor', 'hit-test'] });
@@ -814,6 +941,38 @@ export async function createWorkbench(
     ctrl.add(new THREE.Line(lineGeo, new THREE.LineBasicMaterial({ color: 0x38bdf8 })));
     ctrl.addEventListener('selectstart', () => {
       xrRaycaster.setFromXRController(ctrl);
+      xrRaycaster.firstHitOnly = false;
+      const boardKey = firstVisibleKey(xrRaycaster.intersectObjects(xrBoardHits, false));
+      xrRaycaster.firstHitOnly = true;
+      if (boardKey === 'xr_teardown' || boardKey === 'xr_open_teardown') {
+        openInspection('teardown');
+        return;
+      }
+      if (boardKey === 'xr_gen3' || boardKey === 'xr_open_gen3') {
+        openInspection('gen3');
+        return;
+      }
+      if (inspection.isActive()) {
+        if (boardKey === 'xr_exit') closeInspection();
+        else if (boardKey === 'xr_previous') inspection.previous();
+        else if (boardKey === 'xr_next') inspection.next();
+        else if (boardKey === 'xr_reassemble') inspection.reassemble();
+        else if (boardKey === 'xr_declare') {
+          closeInspection();
+          dispatchWithEffects(ACTIONS.DECLARE_SAFE);
+        } else if (boardKey === 'xr_hint') {
+          closeInspection();
+          if (currentView?.mode === 'practice' && !currentView.done) onRequestHint?.();
+        } else if (boardKey === 'xr_practice' || boardKey === 'xr_test' || boardKey === 'xr_reset') {
+          const mode = boardKey === 'xr_test' ? 'test' : boardKey === 'xr_practice' ? 'practice' : currentView?.mode || 'practice';
+          onStartRound?.(mode, currentView?.selectedTrap || currentView?.trap || 'charger');
+        }         else {
+          xrRaycaster.firstHitOnly = false;
+          inspection.select(inspection.pick(xrRaycaster));
+          xrRaycaster.firstHitOnly = true;
+        }
+        return;
+      }
       const hits = xrRaycaster.intersectObjects(interactiveMeshes, false);
       const key = firstVisibleKey(hits);
       if (key === 'xr_declare') {
@@ -832,6 +991,7 @@ export async function createWorkbench(
       }
       const action = resolveAction(key);
       if (action) dispatchWithEffects(action);
+      else if (key?.startsWith('screw:')) handleScrewClick(key);
     });
     scene.add(ctrl);
     return ctrl;
@@ -843,6 +1003,7 @@ export async function createWorkbench(
   stageGroup.add(worldGroup);
 
   renderer.xr.addEventListener('sessionstart', () => {
+    hands.root.visible = false;
     roomGroup.visible = true;
     spatialBoard.mesh.visible = true;
     worldGroup.position.set(0, 0, 0);
@@ -855,6 +1016,7 @@ export async function createWorkbench(
     }).catch(() => {});
   });
   renderer.xr.addEventListener('sessionend', () => {
+    hands.root.visible = true;
     roomGroup.visible = true;
     spatialBoard.mesh.visible = false;
     worldGroup.position.set(0, 0, 0);
@@ -865,11 +1027,247 @@ export async function createWorkbench(
 
   let currentView = null;
   let hoveredKey = null;
+  let lastHandYaw = 0;
+  let lastHandPitch = -0.12;
   let heldItem = null;
   let probeAnim = 0;
   let probeTarget = new THREE.Vector3();
+  let driverAnim = null;
   let plugTargetZ = baseZ + 0.16;
   let chargerTargetZ = baseZ + 0.21;
+
+  let blueprintEnabled = false;
+  let inspectionSession = null;
+  let inspectionBvhReady = false;
+  const inspectionRaycaster = new THREE.Raycaster();
+  inspectionRaycaster.firstHitOnly = false;
+
+  function drawInspectionBoard() {
+    if (!currentView) return;
+    drawSpatialBoard(spatialBoard, currentView);
+    const state = inspection.getState();
+    const available = currentView.mode === 'practice' && !currentView.done;
+    const { ctx, texture } = spatialBoard;
+
+    xrDeclareHit.visible = true;
+    xrHintHit.visible = true;
+    if (state.active) {
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.96)';
+      ctx.fillRect(16, 16, 992, 608);
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = 'bold 30px system-ui, sans-serif';
+      ctx.fillText(`${state.generation.toUpperCase()}  |  ${state.notice}`, 40, 62);
+      ctx.fillStyle = '#f8fafc';
+      ctx.font = 'bold 42px system-ui, sans-serif';
+      const title = state.selected ? state.selected.name
+        : state.view === 'teardown' ? `${state.step + 1}/${state.stepCount}  ${state.title}` : state.title;
+      ctx.fillText(title, 40, 124, 944);
+      ctx.font = '30px system-ui, sans-serif';
+      const text = state.selected ? state.selected.description : state.description;
+      let line = '';
+      let y = 180;
+      for (const word of text.split(' ')) {
+        const candidate = line ? `${line} ${word}` : word;
+        if (ctx.measureText(candidate).width > 940 && line) {
+          ctx.fillText(line, 40, y);
+          line = word;
+          y += 40;
+        } else {
+          line = candidate;
+        }
+      }
+      ctx.fillText(line, 40, y);
+
+      const trainingButtons = [
+        ['SAFE TO WORK', 510, 425, 270, 58, '#16a34a'],
+        ['NEED HINT', 795, 425, 189, 58, '#1e293b'],
+        ['PRACTICE', 40, 546, 220, 58, '#0284c7'],
+        ['TEST', 280, 546, 180, 58, '#1e293b'],
+        ['RESET', 480, 546, 200, 58, '#334155'],
+      ];
+      for (const [label, x, by, w, h, color] of trainingButtons) {
+        drawBoardButton(ctx, label, x, by, w, h, color);
+      }
+    }
+
+    for (const b of xrInspectionButtons) {
+      const entry = b.key === 'xr_open_teardown' || b.key === 'xr_open_gen3';
+      b.hit.visible = available && (entry ? !state.active : state.active);
+      if (!b.hit.visible) continue;
+      const selected = (b.key === 'xr_teardown' && state.view === 'teardown') ||
+        (b.key === 'xr_gen3' && state.view === 'gen3');
+      drawBoardButton(ctx, b.label, b.x, b.y, b.w, b.h, selected ? '#0284c7' : '#334155');
+    }
+    positionTrainingBoardHits(state.active);
+    texture.needsUpdate = true;
+  }
+
+  function positionTrainingBoardHits(inspecting) {
+    if (inspecting) {
+      setBoardHit(xrDeclareHit, 510, 425, 270, 58);
+      setBoardHit(xrHintHit, 795, 425, 189, 58);
+    } else {
+      xrDeclareHit.position.set(-0.34, -0.04, 0.01);
+      xrDeclareHit.scale.set(1, 1, 1);
+      xrHintHit.position.set(0.14, -0.04, 0.01);
+      xrHintHit.scale.set(1, 1, 1);
+    }
+  }
+
+  function setBoardHit(hit, x, y, w, h) {
+    hit.position.set(((x + w / 2) / 1024 - 0.5) * 1.35, (0.5 - (y + h / 2) / 640) * 0.72, 0.01);
+    hit.scale.set(
+      ((w / 1024) * 1.35) / hit.geometry.parameters.width,
+      ((h / 640) * 0.72) / hit.geometry.parameters.height,
+      1
+    );
+  }
+
+  const inspection = createScooterInspection({
+    scooter,
+    createParts: hero.createInspectionParts,
+    onChange(state) {
+      drawInspectionBoard();
+      onInspectionChange?.({ ...state, blueprint: blueprintEnabled });
+    },
+  });
+
+  function hideInspectionTrainingObjects() {
+    if (!inspectionSession) return;
+    for (const [object] of inspectionSession.visibility) object.visible = false;
+  }
+
+  function setBlueprint(enabled) {
+    blueprintEnabled = Boolean(enabled);
+    heroBlueprint(blueprintEnabled);
+    servicePanels.setBlueprint(blueprintEnabled);
+  }
+
+  function openInspection(view = 'teardown') {
+    if (!currentView || currentView.mode !== 'practice' || currentView.done) return false;
+    const entering = !inspection.isActive();
+    if (entering) {
+      const objects = worldGroup.children.filter(
+        (object) => object !== bayGroup && object !== scooter && object !== spatialBoard.mesh
+      );
+      objects.push(hands.root);
+      const cart = bayGroup.getObjectByName('diagnostic_cart');
+      if (cart) objects.push(cart);
+      inspectionSession = {
+        visibility: objects.map((object) => [object, object.visible]),
+        blueprint: blueprintEnabled,
+        camera: renderer.xr.isPresenting ? null : { ...locomotion },
+        fov: camera.fov,
+      };
+      setBlueprint(false);
+    }
+    if (!inspection.open(view, currentView)) {
+      if (entering) {
+        setBlueprint(inspectionSession.blueprint);
+        inspectionSession = null;
+      }
+      return false;
+    }
+    if (!inspectionBvhReady) {
+      for (const mesh of inspection.getPickables()) {
+        if (!mesh.isInstancedMesh && mesh.geometry && !mesh.geometry.boundsTree &&
+            (mesh.geometry.index?.count || 0) > 300) {
+          mesh.geometry.computeBoundsTree();
+        }
+      }
+      inspectionBvhReady = true;
+    }
+    if (entering) {
+      hideInspectionTrainingObjects();
+      hoveredKey = null;
+      onHover?.(null);
+      for (const key of Object.keys(pressedKeys)) pressedKeys[key] = false;
+      if (document.pointerLockElement) document.exitPointerLock();
+      pointerLocked = false;
+      canvas.style.cursor = 'grab';
+      if (!renderer.xr.isPresenting) {
+        teleportToLook(
+          locomotion,
+          { x: -0.60, y: 1.62, z: 2.65 },
+          { x: -0.08, y: 1.25, z: -0.22 }
+        );
+        applyCamera(camera, locomotion, playerRig);
+        updateInspectionFov();
+      }
+      drawInspectionBoard();
+      onInspectionChange?.({ ...inspection.getState(), blueprint: blueprintEnabled });
+    }
+    return true;
+  }
+
+  function updateInspectionFov() {
+    if (!inspectionSession) return;
+    if (renderer.xr.isPresenting) {
+      if (camera.view?.enabled) camera.clearViewOffset();
+      return;
+    }
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    const panel = document.getElementById('inspection-panel');
+    const ribbon = document.querySelector('.status-ribbon');
+    if (panel) {
+      const panelTop = w > 700 && ribbon ? `${Math.ceil(ribbon.getBoundingClientRect().bottom + 8)}px` : '';
+      if (panel.style.top !== panelTop) {
+        panel.style.top = panelTop;
+        panel.style.maxHeight = panelTop ? `calc(100vh - ${panelTop} - 10px)` : '';
+      }
+    }
+    const area = getInspectionArea();
+    const availableW = area.right - area.left;
+    const top = area.top + area.band;
+    const bottom = area.bottom - area.band;
+    const availableH = Math.max(h * 0.25, bottom - top);
+    const base = inspectionSession.fov;
+
+    // Fit the separated scooter into the area left uncovered by the HUD.
+    const distance = 2.95;
+    const halfHeight = 0.96;
+    const halfWidth = w < 480 ? 1.55 : 1.40;
+    const tanVertical = Math.max(
+      (halfHeight / distance) * (h / availableH),
+      (halfWidth / distance) * (h / availableW)
+    );
+    const fov = THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(2 * Math.atan(tanVertical)), 30, 115);
+    const offsetX = w / 2 - availableW / 2;
+    const offsetY = h / 2 - (top + bottom) / 2;
+    const view = camera.view;
+    if (Math.abs(camera.fov - fov) > 0.01 || !view?.enabled ||
+        view.fullWidth !== w || view.fullHeight !== h ||
+        Math.abs(view.offsetX - offsetX) > 0.5 || Math.abs(view.offsetY - offsetY) > 0.5) {
+      camera.fov = fov;
+      camera.setViewOffset(w, h, offsetX, offsetY, w, h);
+      camera.updateProjectionMatrix();
+    }
+  }
+
+  function closeInspection({ restoreBlueprint = true } = {}) {
+    if (!inspection.isActive()) return;
+    const session = inspectionSession;
+    inspectionSession = null;
+    if (session) {
+      for (const [object, visible] of session.visibility) object.visible = visible;
+      if (sparkLife <= 0.02) {
+        for (const spark of sparkMeshes) spark.visible = false;
+      }
+      if (errorBadgeLife <= 0) errorBadge.visible = false;
+      setBlueprint(restoreBlueprint ? session.blueprint : false);
+      if (session.camera && !renderer.xr.isPresenting) {
+        Object.assign(locomotion, session.camera);
+        applyCamera(camera, locomotion, playerRig);
+      }
+      camera.fov = session.fov;
+      camera.clearViewOffset();
+      camera.updateProjectionMatrix();
+    }
+    for (const key of Object.keys(pressedKeys)) pressedKeys[key] = false;
+    downPos = null;
+    inspection.close();
+  }
 
   const PICKABLE_LABELS = {
     lock: 'LOTO Lock',
@@ -885,6 +1283,7 @@ export async function createWorkbench(
   }
 
   function pickUpOrDrop() {
+    if (inspection.isActive()) return null;
     if (heldItem) {
       const dropPos = new THREE.Vector3();
       hands.holdAnchor.getWorldPosition(dropPos);
@@ -932,6 +1331,7 @@ export async function createWorkbench(
       case 'switch':
         return ACTIONS.SWITCH_OFF;
       case 'battery_connector':
+        if (!servicePanels.isOpen('battery')) return null;
         if (heldItem === 'lock' && currentView.batteryUnplugged && !currentView.lockFitted) {
           return ACTIONS.FIT_LOCK;
         }
@@ -946,12 +1346,26 @@ export async function createWorkbench(
       case 'known_source':
         return ACTIONS.CHECK_KNOWN_SOURCE;
       case 'work_point':
+        if (!servicePanels.isOpen('mcu')) return null;
         return ACTIONS.TEST_WORK_POINT;
       case 'xr_declare':
         return ACTIONS.DECLARE_SAFE;
       default:
         return null;
     }
+  }
+
+  function handleScrewClick(key) {
+    const res = servicePanels.unscrew(key);
+    if (!res) return false;
+    playClick();
+    hands.triggerReach();
+    driverAnim = { timer: 0.55, screwPos: res.worldPos, axis: res.axis };
+    if (res.panelOpened) playLockClack();
+    const info = servicePanels.getDisplayInfo(key);
+    if (info && onHover) onHover({ key, ...info, clientX: window.innerWidth / 2, clientY: window.innerHeight / 2 });
+    updateGuidePlacard(currentView);
+    return true;
   }
 
   function triggerHazardFlash() {
@@ -999,13 +1413,15 @@ export async function createWorkbench(
 
   function hoverFromKey(key, clientX, clientY) {
     hoveredKey = key;
-    const actionable = key && resolveAction(key);
+    const isScrew = Boolean(key?.startsWith('screw:'));
+    const actionable = key && (isScrew || resolveAction(key));
     canvas.style.cursor = pointerLocked ? 'none' : actionable ? 'pointer' : 'grab';
     if (onHover) {
-      let hint = OBJECT_DISPLAY[key]?.hint;
+      const info = key ? OBJECT_DISPLAY[key] || servicePanels.getDisplayInfo(key) : null;
+      let hint = info?.hint;
       if (key === 'lock' && currentView?.needsLockClose) hint = 'Click to close the open lockout latch';
       if (key === 'meter' && currentView?.needsMeterReplacement) hint = 'Click to replace the faulty multimeter';
-      onHover(key && OBJECT_DISPLAY[key] ? { key, ...OBJECT_DISPLAY[key], hint, clientX, clientY } : null);
+      onHover(info ? { key, ...info, hint, clientX, clientY } : null);
     }
     for (const [partKey, ctrl] of Object.entries(labelControllers)) {
       ctrl.sprite.visible = partKey === key;
@@ -1014,14 +1430,36 @@ export async function createWorkbench(
   }
 
   canvas.addEventListener('pointerdown', (e) => {
-    downPos = { x: e.clientX, y: e.clientY };
-    if (!renderer.xr.isPresenting && !pointerLocked) {
+    downPos = { x: e.clientX, y: e.clientY, lastX: e.clientX, lastY: e.clientY };
+    if (!renderer.xr.isPresenting && !pointerLocked && !inspection.isActive()) {
       canvas.requestPointerLock?.();
     }
   });
 
+  function pickInspectionAtClient(clientX, clientY) {
+    const rect = canvas.getBoundingClientRect();
+    pointer.set(
+      ((clientX - rect.left) / rect.width) * 2 - 1,
+      -((clientY - rect.top) / rect.height) * 2 + 1
+    );
+    inspectionRaycaster.setFromCamera(pointer, camera);
+    return inspection.pick(inspectionRaycaster);
+  }
+
   canvas.addEventListener('pointermove', (e) => {
     if (renderer.xr.isPresenting) return;
+    if (inspection.isActive()) {
+      if (downPos && e.pointerType === 'mouse' && e.buttons === 0) downPos = null;
+      if (downPos) {
+        applyLook(locomotion, e.clientX - downPos.lastX, e.clientY - downPos.lastY);
+        downPos.lastX = e.clientX;
+        downPos.lastY = e.clientY;
+        applyCamera(camera, locomotion, playerRig);
+      }
+      const key = pickInspectionAtClient(e.clientX, e.clientY);
+      canvas.style.cursor = key ? 'pointer' : 'grab';
+      return;
+    }
     if (pointerLocked) {
       applyLook(locomotion, e.movementX, e.movementY);
       applyCamera(camera, locomotion, playerRig);
@@ -1036,10 +1474,33 @@ export async function createWorkbench(
     const dist = Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y);
     downPos = null;
     if (dist > 6) return;
+    if (inspection.isActive()) {
+      inspection.select(pickInspectionAtClient(e.clientX, e.clientY));
+      return;
+    }
     const key = pointerLocked ? pickCenter() : pickAtClient(e.clientX, e.clientY);
     if (key === 'wrench' || key === 'driver') {
       hoveredKey = key;
       pickUpOrDrop();
+      return;
+    }
+    if (key?.startsWith('screw:')) {
+      handleScrewClick(key);
+      return;
+    }
+    if (key === 'cover:battery' || key === 'cover:mcu') {
+      const panelKey = key.split(':')[1];
+      const rem = servicePanels.remainingCount(panelKey);
+      if (rem > 0) {
+        playLockClack();
+        const screwKey = servicePanels.getBlockingScrewKey(panelKey);
+        const pos = screwKey && servicePanels.getScrewAnchor(screwKey);
+        if (pos) {
+          errorBadge.position.set(pos.x, pos.y + 0.14, pos.z + 0.04);
+          errorBadge.visible = true;
+          errorBadgeLife = 0.85;
+        }
+      }
       return;
     }
     const action = resolveAction(key);
@@ -1049,6 +1510,11 @@ export async function createWorkbench(
   canvas.addEventListener('pointerleave', () => {
     if (!pointerLocked && onHover) onHover(null);
   });
+  const endOutsideInspectionDrag = (e) => {
+    if (inspection.isActive() && (e.type === 'pointercancel' || e.target !== canvas)) downPos = null;
+  };
+  window.addEventListener('pointerup', endOutsideInspectionDrag);
+  window.addEventListener('pointercancel', endOutsideInspectionDrag);
 
   document.addEventListener('pointerlockchange', () => {
     pointerLocked = document.pointerLockElement === canvas;
@@ -1098,12 +1564,39 @@ export async function createWorkbench(
   function setCameraPreset(name) {
     const preset = CAMERA_PRESETS[name];
     if (!preset || renderer.xr.isPresenting) return;
+    closeInspection();
     teleportToLook(locomotion, preset.pos, preset.target);
     applyCamera(camera, locomotion, playerRig);
   }
 
+  function updateGuidePlacard(view) {
+    if (!view) return;
+    let guidePair = (view.expectedAction && ARROW_GUIDES[view.expectedAction]) || ['NEXT STEP', view.hintText || 'Inspect highlighted part'];
+    if (view.hintTarget === 'battery_connector' && !servicePanels.isOpen('battery')) {
+      guidePair = ['UNBOLT 54V COVER', `Click ${servicePanels.remainingCount('battery')} M6 bolt(s) to open`];
+    } else if (view.hintTarget === 'work_point' && !servicePanels.isOpen('mcu')) {
+      guidePair = ['UNBOLT MCU HATCH', `Click ${servicePanels.remainingCount('mcu')} M6 bolt(s) to open`];
+    }
+    arrowGuide.setGuide(guidePair[0], view.hintLevel >= 3 && view.hintText ? view.hintText.slice(0, 34) : guidePair[1]);
+  }
+
   let prevView = null;
   function applyView(view) {
+    const isNewRound =
+      !prevView ||
+      view.elapsedSeconds < prevView.elapsedSeconds ||
+      view.mode !== prevView.mode ||
+      view.trap !== prevView.trap;
+    if (isNewRound || view.mode !== 'practice' || view.done) {
+      closeInspection({ restoreBlueprint: !isNewRound });
+    }
+    if (isNewRound) {
+      servicePanels.reset();
+      driverAnim = null;
+    }
+    if (view.batteryUnplugged || view.lockFitted) servicePanels.forceOpen('battery');
+    if (view.testedWork) servicePanels.forceOpen('mcu');
+
     if (prevView && view !== prevView) {
       if (view.done && view.verdict === 'NOT_SAFE') {
         triggerHazardFlash();
@@ -1128,27 +1621,27 @@ export async function createWorkbench(
     currentView = view;
 
     drawMeterScreen(meterScreen, view.meterReading);
-    drawSpatialBoard(spatialBoard, view);
+    drawInspectionBoard();
 
     // Ignition key rotation
     switchRotor.rotation.x = view.switchOff ? Math.PI / 2.4 : 0;
     keyFob.material.color.set(view.switchOff ? '#f59e0b' : '#22c55e');
 
     // Battery plug & charger unplug outward along +Z toward mechanic
-    plugTargetZ = view.batteryUnplugged ? baseZ + 0.25 : baseZ + 0.16;
+    plugTargetZ = view.batteryUnplugged ? baseZ + 0.26 : baseZ + 0.16;
     chargerGroup.visible = Boolean(view.chargerConnected || view.trap === 'charger');
-    chargerTargetZ = view.chargerConnected ? baseZ + 0.21 : baseZ + 0.34;
+    chargerTargetZ = view.chargerConnected ? baseZ + 0.18 : baseZ + 0.32;
     chargerLed.material.color.set(view.chargerConnected ? '#ef4444' : '#475569');
 
     if (view.lockFitted) {
       if (heldItem === 'lock') setHeldItem(null);
-      const fittedPos = new THREE.Vector3(-0.12, deckY + 0.305, baseZ + 0.28);
+      const fittedPos = new THREE.Vector3(-0.04, deckY + 0.305, baseZ + 0.28);
       physics.syncLockFitted(true, fittedPos);
       if (!physics.isReady()) {
         lockClamp.position.copy(fittedPos);
       }
       anchors.lock.copy(fittedPos);
-      labelControllers.lock.sprite.position.set(-0.12, deckY + 0.50, baseZ + 0.38);
+      labelControllers.lock.sprite.position.set(-0.04, deckY + 0.50, baseZ + 0.38);
       lockBody.material.color.set(view.lockClosed ? '#16a34a' : '#dc2626');
     } else if (heldItem !== 'lock') {
       physics.syncLockFitted(false);
@@ -1159,6 +1652,8 @@ export async function createWorkbench(
       labelControllers.lock.sprite.position.set(0.04, 0.96, 0.82);
       lockBody.material.color.set('#dc2626');
     }
+
+    updateGuidePlacard(view);
 
     labelControllers.switch.setDone(view.switchOff);
     labelControllers.charger_connector.setDone(view.trap === 'charger' && !view.chargerConnected);
@@ -1232,7 +1727,17 @@ export async function createWorkbench(
       pressedKeys.KeyW || pressedKeys.KeyS || pressedKeys.KeyA || pressedKeys.KeyD ||
       pressedKeys.ArrowUp || pressedKeys.ArrowDown || pressedKeys.ArrowLeft || pressedKeys.ArrowRight
     );
-    hands.update(dt, t, isMoving);
+    const lookYaw = locomotion.yaw - lastHandYaw;
+    const lookPitch = locomotion.pitch - lastHandPitch;
+    lastHandYaw = locomotion.yaw;
+    lastHandPitch = locomotion.pitch;
+    hands.update(dt, t, {
+      moving: isMoving,
+      lookYaw,
+      lookPitch,
+      hovering: Boolean(hoveredKey),
+      presenting: renderer.xr.isPresenting,
+    });
 
     if (heldItem) {
       const holdPos = new THREE.Vector3();
@@ -1251,7 +1756,33 @@ export async function createWorkbench(
       }
     }
 
+    if (driverAnim) {
+      driverAnim.timer -= dt;
+      const u = Math.min(1, Math.max(0, 1 - driverAnim.timer / 0.55));
+      const dPos = driverAnim.screwPos.clone().addScaledVector(driverAnim.axis, 0.145 + u * 0.055);
+      const aimQ = new THREE.Quaternion().setFromUnitVectors(
+        new THREE.Vector3(1, 0, 0),
+        driverAnim.axis.clone().negate()
+      );
+      const spinQ = new THREE.Quaternion().setFromAxisAngle(driverAnim.axis, u * Math.PI * 6);
+      const dQuat = spinQ.multiply(aimQ);
+      physics.setHeldPose('driver', dPos, dQuat);
+      if (!physics.isReady()) {
+        driverGroup.position.copy(dPos);
+        driverGroup.quaternion.copy(dQuat);
+      }
+      if (driverAnim.timer <= 0) {
+        driverAnim = null;
+        if (heldItem !== 'driver') physics.releaseHeldBody('driver');
+      }
+    }
+
+    servicePanels.update(dt);
     physics.step(dt, currentView);
+    if (inspection.isActive()) {
+      updateInspectionFov();
+      inspection.update(dt, false, renderer.xr.isPresenting ? null : camera);
+    }
 
     if (!renderer.xr.isPresenting) {
       applyMove(locomotion, pressedKeys, dt);
@@ -1287,16 +1818,28 @@ export async function createWorkbench(
       xrVignette.material.opacity = 0;
     }
 
-    const hintKey = currentView && currentView.hintLevel >= 1 ? currentView.hintTarget : null;
-    const hintPos = hintKey ? anchors[hintKey] : null;
+    let hintKey = currentView && currentView.hintLevel >= 1 ? currentView.hintTarget : null;
+    if (hintKey === 'battery_connector' && !servicePanels.isOpen('battery')) {
+      hintKey = servicePanels.getBlockingScrewKey('battery') || hintKey;
+    } else if (hintKey === 'work_point' && !servicePanels.isOpen('mcu')) {
+      hintKey = servicePanels.getBlockingScrewKey('mcu') || hintKey;
+    }
+    const hintPos = hintKey
+      ? hintKey.startsWith('screw:')
+        ? servicePanels.getScrewAnchor(hintKey)
+        : anchors[hintKey]
+      : null;
     if (hintPos) {
       hintRing.visible = true;
       if (hintKey === 'switch') {
         hintRing.rotation.set(0, Math.PI / 2, 0);
         hintRing.position.set(hintPos.x + 0.03, hintPos.y, hintPos.z);
+      } else if (hintKey.startsWith('screw:mcu')) {
+        hintRing.rotation.set(0, 0, 0);
+        hintRing.position.set(hintPos.x, hintPos.y, hintPos.z + 0.014);
       } else {
         hintRing.rotation.set(Math.PI / 2, 0, 0);
-        hintRing.position.set(hintPos.x, hintPos.y - 0.04, hintPos.z);
+        hintRing.position.set(hintPos.x, hintPos.y - (hintKey.startsWith('screw:') ? 0.005 : 0.04), hintPos.z);
       }
       const pulse = 1 + 0.12 * Math.sin(t * 6);
       hintRing.scale.set(pulse, pulse, 1);
@@ -1312,8 +1855,19 @@ export async function createWorkbench(
 
     if (currentView && currentView.hintLevel >= 2 && hintPos) {
       hintArrow.visible = true;
-      hintArrow.position.set(hintPos.x, hintPos.y + 0.28 + Math.sin(t * 5) * 0.04, hintPos.z);
-      hintArrow.rotation.z = hintKey === 'switch' ? Math.sin(t * 4) * 0.35 : 0;
+      const sidePush =
+        hintKey === 'switch' ||
+        hintKey === 'work_point' ||
+        hintKey === 'battery_connector' ||
+        hintKey === 'charger_connector' ||
+        hintKey.startsWith('screw:mcu');
+      const bob = Math.abs(Math.sin(t * 4.5)) * 0.028;
+      hintArrow.position.set(
+        hintPos.x,
+        hintPos.y + (hintKey.startsWith('screw:bat') ? 0.02 : 0.045) + bob,
+        hintPos.z + (sidePush ? 0.055 : 0)
+      );
+      hintArrow.rotation.set(sidePush ? 0.28 : 0, 0, hintKey === 'switch' ? -0.24 : 0);
     } else {
       hintArrow.visible = false;
     }
@@ -1341,6 +1895,8 @@ export async function createWorkbench(
       hazardContour.scale.set(s, s, 1);
     }
 
+    hideInspectionTrainingObjects();
+
     if (!renderer.xr.isPresenting) {
       if (ppEnabled) {
         composer.render();
@@ -1355,6 +1911,7 @@ export async function createWorkbench(
   function focusComponent(key) {
     const target = anchors[key];
     if (!target || renderer.xr.isPresenting) return;
+    closeInspection();
     hoveredKey = key;
     teleportToLook(
       locomotion,
@@ -1367,10 +1924,28 @@ export async function createWorkbench(
   return {
     applyView,
     setCameraPreset,
-    setBlueprintMode: (enabled) => heroBlueprint(enabled),
+    setBlueprintMode: (enabled) => {
+      closeInspection({ restoreBlueprint: false });
+      setBlueprint(enabled);
+      onInspectionChange?.({ ...inspection.getState(), blueprint: blueprintEnabled });
+    },
+    isInspecting: () => inspection.isActive(),
+    inspectionCommand: (command, value) => {
+      if (command === 'open') return openInspection(value);
+      if (command === 'close') return closeInspection();
+      if (command === 'reset') return closeInspection({ restoreBlueprint: false });
+      if (command === 'next') return inspection.next();
+      if (command === 'previous') return inspection.previous();
+      if (command === 'reassemble') return inspection.reassemble();
+      if (command === 'explosion') return inspection.setExplosion(value);
+      return undefined;
+    },
     setScooterVariant: (variant) => heroVariant(variant),
     focusComponent,
     pickUpOrDrop,
+    setControlKey: (code, down) => {
+      pressedKeys[code] = Boolean(down);
+    },
     dropTools: () => {
       if (heldItem) pickUpOrDrop();
       else physics.triggerGravityDrop({ dropWrenchNearWorkPoint: true });
@@ -1389,6 +1964,8 @@ export async function createWorkbench(
     },
     dispose() {
       window.removeEventListener('resize', updateViewportSize);
+      window.removeEventListener('pointerup', endOutsideInspectionDrag);
+      window.removeEventListener('pointercancel', endOutsideInspectionDrag);
       document.removeEventListener('visibilitychange', onVisibilityChange);
       dprMedia?.removeEventListener?.('change', onDprChange);
       renderer.setAnimationLoop(null);
