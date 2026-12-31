@@ -14,6 +14,7 @@ let workbench;
 let hud;
 let lastSyncedView = null;
 let hintPulledFor = null;
+let roundHasActions = false;
 
 function presentView(view) {
   const pulled = Boolean(view?.expectedAction && hintPulledFor === view.expectedAction);
@@ -36,6 +37,7 @@ function exitInspection() {
 
 function handleAction(action, objectKey = null) {
   exitInspection();
+  roundHasActions = true;
   if (objectKey) hud.noteClickedObject(objectKey);
   sync(doAction(action));
 }
@@ -43,6 +45,7 @@ function handleAction(action, objectKey = null) {
 function handleStartRound(mode, trap) {
   if (workbench?.isInspecting()) workbench.inspectionCommand('reset');
   hintPulledFor = null;
+  roundHasActions = false;
   hud?.clearPullGuidance?.();
   sync(startRound(mode, trap));
 }
@@ -89,6 +92,8 @@ async function boot() {
     },
     onInspection: (command, value) => workbench?.inspectionCommand(command, value),
     onMoveKey: (code, down) => workbench.setControlKey(code, down),
+    onGoHome: handleGoHome,
+    hasUnsavedProgress,
   });
 
   workbench = await createWorkbench(canvas, hud.getXrMount(), {

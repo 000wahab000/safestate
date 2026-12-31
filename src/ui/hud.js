@@ -43,6 +43,8 @@ export function createHud(
     onPickUp,
     onMoveKey,
     onInspection,
+    onGoHome,
+    hasUnsavedProgress,
   }
 ) {
   let activeMode = 'practice';
@@ -475,6 +477,32 @@ export function createHud(
     });
   }
   root.querySelector('#reset-btn').addEventListener('click', () => onStartRound(activeMode, activeTrap));
+
+  function closeLeaveModal() {
+    leaveModal.classList.add('hidden');
+  }
+  homeBtn.addEventListener('click', () => {
+    if (document.pointerLockElement) document.exitPointerLock();
+    if (hasUnsavedProgress?.()) {
+      compactMenu.classList.add('hidden');
+      olaDrawer.classList.add('hidden');
+      leaveModal.classList.remove('hidden');
+      leaveStayBtn.focus();
+      return;
+    }
+    onGoHome?.();
+  });
+  leaveStayBtn.addEventListener('click', closeLeaveModal);
+  leaveConfirmBtn.addEventListener('click', () => {
+    closeLeaveModal();
+    onGoHome?.();
+  });
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !leaveModal.classList.contains('hidden')) {
+      closeLeaveModal();
+    }
+  });
+
   declareBtn.addEventListener('click', () => {
     lastClickedKey = 'DECLARE_SAFE';
     onAction(ACTIONS.DECLARE_SAFE);
