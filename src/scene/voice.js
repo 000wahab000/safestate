@@ -9,7 +9,7 @@ import {
 
 const VOICE_LANG_KEY = 'safestate_voice_lang_v1';
 
-let enabled = true;
+let enabled = false;
 let lastSpokenKey = '';
 let language = readStoredLanguage();
 

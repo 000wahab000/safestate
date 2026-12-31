@@ -29,10 +29,12 @@ describe('Voice coach cues', () => {
     expect(buildVoiceLine(liveWork, failVerdict)).toMatch(/Danger! Not safe/i);
   });
 
-  it('toggles voice enabled cleanly without browser speechSynthesis', () => {
-    expect(setVoiceEnabled(false)).toBe(false);
+  it('starts with voice off and toggles cleanly without browser speechSynthesis', () => {
     expect(isVoiceEnabled()).toBe(false);
     expect(setVoiceEnabled(true)).toBe(true);
+    expect(isVoiceEnabled()).toBe(true);
+    expect(setVoiceEnabled(false)).toBe(false);
+    expect(isVoiceEnabled()).toBe(false);
   });
 
   it('maps a coach line to a stable Sarvam clip filename', () => {

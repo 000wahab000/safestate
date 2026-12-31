@@ -78,7 +78,7 @@ export function createHud(
           <button type="button" data-mode="practice" class="active">Practice</button>
           <button type="button" data-mode="test">Test</button>
         </div>
-        <button type="button" id="voice-btn" class="ghost">Voice: ON</button>
+        <button type="button" id="voice-btn" class="ghost">Voice: OFF</button>
         <select id="voice-lang" aria-label="Voice language">
           <option value="en">English</option>
           <option value="hi">हिन्दी</option>
